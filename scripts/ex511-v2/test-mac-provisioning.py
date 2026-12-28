@@ -67,6 +67,8 @@ function readfile(path) {
 }
 ''').replace("import * as uci from 'uci';", '''
 const uci = { cursor: () => ({ get_all: () => fixture_config }) };
+''').replace("import { board_wlan } from 'wifi.utils';", '''
+function board_wlan() { return json(readfile("/etc/board.json")).wlan; }
 ''')
         result = subprocess.run(UCODE + ['-D', 'fixture_board=' + json.dumps(board),
                                         '-D', 'fixture_config=' + json.dumps(config or {}),
