@@ -7,7 +7,7 @@
 The owner completed the cable change and reported working Internet. Read-only
 inspection then confirmed EX511 PPPoE up with a native IPv6 delegated /64,
 and downstream router using DHCP WAN with gateway $EX511_HOST. downstream router's detached migration log
-recorded successful guarded IPv4 confirmation. Its googlespecs network uses
+recorded successful guarded IPv4 confirmation. Its client network uses
 RA/DHCPv6/NDP relay; the workstation was connected by Ethernet to that network.
 
 ## Configuration cleanup applied

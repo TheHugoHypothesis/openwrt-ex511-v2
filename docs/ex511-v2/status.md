@@ -5,7 +5,7 @@
 > The text below describes the October state.
 
 Current network role: **EX511 terminates ISP PPPoE and native IPv6; downstream router
-receives DHCP WAN and relays IPv6 to its googlespecs clients.** The physical
+receives DHCP WAN and relays IPv6 to its own clients.** The physical
 cutover succeeded. Router IPv4/IPv6 ping and workstation IPv4/IPv6 HTTPS
 passed after [post-cutover cleanup](post-cutover-cleanup.md). EX511 LAN1–4
 are restored; migration scripts are archived and temporary management rules

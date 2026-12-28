@@ -22,11 +22,11 @@ Only these UCI options changed on downstream router:
 ```text
 network.wan.ipv6=1
 network.wan6.disabled=0
-network.googlespecs.ip6assign=64
-dhcp.googlespecs.ra=server
-dhcp.googlespecs.dhcpv6=server
-dhcp.googlespecs.ra_slaac=1
-dhcp.googlespecs.ra_flags=[other-config]
+network.downstream.ip6assign=64
+dhcp.downstream.ra=server
+dhcp.downstream.dhcpv6=server
+dhcp.downstream.ra_slaac=1
+dhcp.downstream.ra_flags=[other-config]
 ```
 
 The existing explicit wan6 DHCPv6 client on @wan, prefix request, DHCPv6
@@ -35,7 +35,7 @@ that do not use stateful DHCPv6. NDP relay remains disabled. The existing
 RA MTU of 1480 matches the PPP configuration.
 
 ISP actually delegated one /64 in this session. It is assigned to the
-$DOWNSTREAM_NETWORK/24 googlespecs network shared by downstream router, EX511 and clients. The
+$DOWNSTREAM_NETWORK/24 downstream network shared by downstream router, EX511 and clients. The
 separate legacy downstream router LAN was not assigned this same routed /64.
 
 PPPoE credentials, cloned WAN MAC, MTU, IPv4 addressing/DHCP, custom DNS and
@@ -48,7 +48,7 @@ there was no deliberate router reboot or post-change cold-boot test.
 ## Validation
 
 - downstream router wan and wan6 are up. A public WAN IPv6 address, delegated /64 and
-  IPv6 default routes were observed. The /64 is assigned to googlespecs.
+  IPv6 default routes were observed. The /64 is assigned to downstream.
 - downstream router IPv4 Internet ping: 3/3. IPv6 Internet ping: 3/3.
 - downstream router HTTPS forced to IPv6: HTTP 200 from openwrt.org.
 - Existing downstream router local DNS returns an AAAA answer for openwrt.org.
