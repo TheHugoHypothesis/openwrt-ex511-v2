@@ -22,6 +22,7 @@ silently rewritten as if later results had already existed.
 
 ## Source and build evidence
 
+- [27 December upstream integration and upgrade](upstream-update-2026-12-27.md), current owner firmware.
 - [25 October upstream integration](upstream-update-2026-10-25.md), reviewed fixes, EX511 adaptations and configuration preservation.
 
 - [Original NSS/factory-data integration](nss-baseline.md), historical source comparison.

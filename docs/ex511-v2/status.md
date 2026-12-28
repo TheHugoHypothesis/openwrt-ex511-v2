@@ -1,5 +1,9 @@
 # EX511 v2 owner port status — 22 October 2026
 
+> Updated 27 December 2026: the owner unit now runs r0+40096-922660b1b0
+> (Linux 6.18.68). See the [upgrade record](upstream-update-2026-12-27.md).
+> The text below describes the October state.
+
 Current network role: **EX511 terminates ISP PPPoE and native IPv6; downstream router
 receives DHCP WAN and relays IPv6 to its googlespecs clients.** The physical
 cutover succeeded. Router IPv4/IPv6 ping and workstation IPv4/IPv6 HTTPS
