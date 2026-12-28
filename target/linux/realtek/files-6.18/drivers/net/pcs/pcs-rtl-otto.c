@@ -16,416 +16,33 @@
 #include <linux/regmap.h>
 #include <linux/workqueue.h>
 
+#include "pcs-rtl-otto-regs.h"
+
 #define RTPCS_SDS_CNT				14
 #define RTPCS_MAX_LINKS_PER_SDS			8
+#define RTPCS_930X_RXCAL_START_MS		200
+#define RTPCS_931X_RXCAL_START_MS		50
 #define RTPCS_RXCAL_POLL_MS			500
 #define RTPCS_RXCAL_MAX_TRIES			3
 #define RTPCS_RXCAL_RETRY_MS			1000
 #define RTPCS_RXCAL_XSG_MAX_ERR_DELTA		100
 #define RTPCS_RXCAL_XSG_ERR_SATURATION		0xffff00
-
-#define RTPCS_SPEED_10				0
-#define RTPCS_SPEED_100				1
-#define RTPCS_SPEED_1000			2
-#define RTPCS_SPEED_10000_LEGACY		3
-#define RTPCS_SPEED_10000			4
-#define RTPCS_SPEED_2500			5
-#define RTPCS_SPEED_5000			6
+#define RTPCS_RXMON_POLL_MS			500
+#define RTPCS_RXMON_DOWN_SAMPLES		3
+#define RTPCS_RXMON_RECOVERY_MS			30000
 
 #define RTPCS_838X_CPU_PORT			28
 #define RTPCS_838X_SERDES_CNT			6
-#define RTPCS_838X_MAC_LINK_DUP_STS		0xa19c
-#define RTPCS_838X_MAC_LINK_SPD_STS		0xa190
-#define RTPCS_838X_MAC_LINK_STS			0xa188
-#define RTPCS_838X_MAC_RX_PAUSE_STS		0xa1a4
-#define RTPCS_838X_MAC_TX_PAUSE_STS		0xa1a0
 
 #define RTPCS_839X_CPU_PORT			52
 #define RTPCS_839X_SERDES_CNT			14
-#define RTPCS_839X_MAC_LINK_DUP_STS		0x03b0
-#define RTPCS_839X_MAC_LINK_SPD_STS		0x03a0
-#define RTPCS_839X_MAC_LINK_STS			0x0390
-#define RTPCS_839X_MAC_RX_PAUSE_STS		0x03c0
-#define RTPCS_839X_MAC_TX_PAUSE_STS		0x03b8
-
-#define RTPCS_83XX_MAC_LINK_SPD_BITS		2
 
 #define RTPCS_930X_CPU_PORT			28
 #define RTPCS_930X_SERDES_CNT			12
-#define RTPCS_930X_MAC_LINK_DUP_STS		0xcb28
-#define RTPCS_930X_MAC_LINK_SPD_STS		0xcb18
-#define RTPCS_930X_MAC_LINK_STS			0xcb10
-#define RTPCS_930X_MAC_RX_PAUSE_STS		0xcb30
-#define RTPCS_930X_MAC_TX_PAUSE_STS		0xcb2c
 
 #define RTPCS_931X_CPU_PORT			56
 #define RTPCS_931X_SERDES_CNT			14
-#define RTPCS_931X_MAC_LINK_DUP_STS		0x0ef0
-#define RTPCS_931X_MAC_LINK_SPD_STS		0x0ed0
-#define RTPCS_931X_MAC_LINK_STS			0x0ec0
-#define RTPCS_931X_MAC_RX_PAUSE_STS		0x0f00
-#define RTPCS_931X_MAC_TX_PAUSE_STS		0x0ef8
-
-#define RTPCS_838X_SDS_CFG_REG			0x34
-#define RTPCS_838X_RST_GLB_CTRL_0		0x3c
-#define RTPCS_838X_SDS_MODE_SEL			0x0028
-#define RTPCS_838X_INT_MODE_CTRL		0x005c
-#define RTPCS_838X_PLL_CML_CTRL			0x0ff8
-
-#define RTPCS_839X_MAC_SERDES_IF_CTRL		0x0008
-
-#define RTPCS_93XX_MAC_LINK_SPD_BITS		4
-
-#define RTPCS_93XX_MODEL_NAME_INFO		(0x0004)
-#define RTPCS_93XX_CHIP_INFO			(0x0008)
-
-#define RTPCS_930X_SDS_MODE_SEL_0		0x0194
-#define RTPCS_930X_SDS_MODE_SEL_1		0x02a0
-#define RTPCS_930X_SDS_MODE_SEL_2		0x02a4
-#define RTPCS_930X_SDS_MODE_SEL_3		0x0198
-#define RTPCS_930X_SDS_SUBMODE_CTRL_0		0x01cc
-#define RTPCS_930X_SDS_SUBMODE_CTRL_1		0x02d8
-
-#define RTPCS_93XX_SDS_MODE_SGMII		0x02
-#define RTPCS_93XX_SDS_MODE_1000BASEX		0x04
-#define RTPCS_93XX_SDS_MODE_100BASEX		0x05
-#define RTPCS_93XX_SDS_MODE_QSGMII		0x06
-#define RTPCS_93XX_SDS_MODE_USXGMII		0x0d
-#define RTPCS_93XX_SDS_MODE_XSGMII		0x10
-#define RTPCS_93XX_SDS_MODE_2500BASEX		0x16
-#define RTPCS_93XX_SDS_MODE_10GBASER		0x1a
-#define RTPCS_93XX_SDS_MODE_OFF			0x1f
-
-#define RTPCS_93XX_SDS_USXGMII_SUBMODE_10GSX	0x00
-#define RTPCS_93XX_SDS_USXGMII_SUBMODE_10GDX	0x01
-#define RTPCS_93XX_SDS_USXGMII_SUBMODE_10GQX	0x02
-#define RTPCS_93XX_SDS_USXGMII_SUBMODE_5GSX	0x03
-#define RTPCS_93XX_SDS_USXGMII_SUBMODE_5GDX	0x04
-#define RTPCS_93XX_SDS_USXGMII_SUBMODE_2_5GSX	0x05
-
-/* RTL931x switch-core registers controlling the SerDes */
-#define RTPCS_931X_MAC_GROUP0_1_CTRL		(0x13a4)
-#define RTPCS_931X_MAC_GROUP2_3_CTRL		(0x13a8)
-#define RTPCS_931X_MAC_GROUP4_CTRL		(0x13ac)
-#define RTPCS_931X_MAC_GROUP5_CTRL		(0x13b0)
-#define RTPCS_931X_MAC_GROUP6_7_CTRL		(0x13b4)
-#define RTPCS_931X_MAC_GROUP8_11_CTRL		(0x13b8)
-#define RTPCS_931X_SERDES_MODE_CTRL		(0x13cc)
-#define RTPCS_931X_SDS_USXGMII_SUBMODE		(0x13e8)
-#define RTPCS_931X_PS_SERDES_OFF_MODE_CTRL_ADDR	(0x13F4)
-#define RTPCS_931X_ISR_SERDES_RXIDLE		(0x12f8)
-
-/* Paged SerDes registers */
-
-/*
- * A SerDes has a register space separated into several pages. Each page
- * serves a different purpose and is the home of common settings. E.g.,
- * there are dedicated pages for each operating speed of a SerDes.
- */
-enum rtpcs_page {
-	PAGE_SDS		= 0x00,
-	PAGE_SDS_EXT		= 0x01,
-	PAGE_FIB		= 0x02,
-	PAGE_FIB_EXT		= 0x03,
-	PAGE_TGR_STD_0		= 0x04,
-	PAGE_TGR_STD_1		= 0x05,
-	PAGE_TGR_PRO_0		= 0x06,
-	PAGE_TGR_PRO_1		= 0x07,
-	PAGE_TGX_STD_0		= 0x08,
-	PAGE_TGX_STD_1		= 0x09,
-	PAGE_TGX_PRO_0		= 0x0a,
-	PAGE_TGX_PRO_1		= 0x0b,
-	PAGE_WDIG		= 0x1f,
-	PAGE_ANA_MISC		= 0x20,
-	PAGE_ANA_COM		= 0x21,
-	PAGE_ANA_SPD		= 0x22,
-	PAGE_ANA_SPD_EXT	= 0x23,
-	PAGE_ANA_1G2		= 0x24,
-	PAGE_ANA_1G2_EXT	= 0x25,
-	PAGE_ANA_2G5		= 0x26,
-	PAGE_ANA_2G5_EXT	= 0x27,
-	PAGE_ANA_3G1		= 0x28,
-	PAGE_ANA_3G1_EXT	= 0x29,
-	PAGE_ANA_5G0		= 0x2a,
-	PAGE_ANA_5G0_EXT	= 0x2b,
-	PAGE_ANA_6G2		= 0x2c,
-	PAGE_ANA_6G2_EXT	= 0x2d,
-	PAGE_ANA_10G		= 0x2e,
-	PAGE_ANA_10G_EXT	= 0x2f,
-	PAGE_GPON_SP		= 0x30,
-	PAGE_GPON_SP_EXT	= 0x31,
-	PAGE_EPON_SP		= 0x32,
-	PAGE_EPON_SP_EXT	= 0x33,
-	PAGE_ANA_6G0		= 0x34,
-	PAGE_ANA_6G0_EXT	= 0x35,
-};
-
-/*
- * RTL931X only: the digital SDS 1/2 register pages mirror an analog page at a
- * fixed +0x40 / +0x80 region offset. See rtpcs_931x_sds_op_xsg_write().
- */
-#define DIGI_1(page)	((page) + 0x40)
-#define DIGI_2(page)	((page) + 0x80)
-
-/* PAGE_SDS */
-
-#define SDS_REG00			0x00
-#define  RTL_OTTO_INV_HSI		BIT(9)
-#define  RTL_OTTO_INV_HSO		BIT(8)
-#define  RTL838X_SDS_EN_RX		BIT(1)
-#define  RTL838X_SDS_EN_TX		BIT(0)
-
-#define SDS_REG03			0x03
-#define  RTL83XX_SOFT_RST		BIT(6)
-
-#define SDS_REG04			0x04
-#define  RTL931X_CFG_EN_LINK_FIB1G	BIT(2)
-
-/* PAGE_SDS_EXT */
-
-#define SDS_EXT_REG03			0x03
-#define  RTL838X_REG_CML_SEL		BIT(1)
-
-#define SDS_EXT_REG29			0x1d
-#define  RTL930X_XSG_LINK_STS		GENMASK(8, 0)
-
-/* PAGE_FIB_EXT */
-
-#define FIB_EXT_REG19			0x13
-#define  RTL931X_CFG_TX_MODE		GENMASK(15, 14)
-
-/* PAGE_TGR_STD_1 */
-
-#define TGR_STD_1_REG00			0x00
-#define  RTL93XX_10GBASE_R_T_RX_LINK	BIT(12)
-
-/* PAGE_TGR_PRO_0 */
-
-#define TGR_PRO_0_REG00			0x00
-
-#define TGR_PRO_0_REG01			0x01
-#define  RTL93XX_AFE_LPK		BIT(2)
-
-#define TGR_PRO_0_REG02			0x02
-#define  RTL93XX_TGR2_CFG_INV_HSO	BIT(14)
-#define  RTL93XX_TGR2_CFG_INV_HSI	BIT(13)
-#define  RTL93XX_SM_RESET		BIT(12)
-
-#define TGR_PRO_0_REG03			0x03
-#define  RTL93XX_CFG_EEE_EN		BIT(15)
-
-#define TGR_PRO_0_REG13			0x0d
-#define  RTL93XX_CFG_LINKDW_SEL		BIT(6)
-#define   RTL93XX_CFG_LINKDW_SEL_DAC	0x0
-#define   RTL93XX_CFG_LINKDW_SEL_NON_DAC	RTL93XX_CFG_LINKDW_SEL
-
-#define TGR_PRO_0_REG14			0x0e
-#define  RTL93XX_USXG_AN_ENABLE		BIT(10)
-
-#define TGR_PRO_0_REG18			0x12
-#define  RTL93XX_CFG_AM_INSERT_PD	GENMASK(15, 0)
-
-#define TGR_PRO_0_REG19			0x13
-#define  RTL93XX_CFG_AM0_M1		GENMASK(15, 8)
-#define  RTL93XX_CFG_AM0_M0		GENMASK(7, 0)
-
-#define TGR_PRO_0_REG20			0x14
-#define  RTL93XX_CFG_AM1_M0		GENMASK(15, 8)
-#define  RTL93XX_CFG_AM0_M2		GENMASK(7, 0)
-
-#define TGR_PRO_0_REG21			0x15
-#define  RTL93XX_CFG_AM1_M2		GENMASK(15, 8)
-#define  RTL93XX_CFG_AM1_M1		GENMASK(7, 0)
-
-#define TGR_PRO_0_REG22			0x16
-#define  RTL93XX_CFG_AM2_M1		GENMASK(15, 8)
-#define  RTL93XX_CFG_AM2_M0		GENMASK(7, 0)
-
-#define TGR_PRO_0_REG23			0x17
-#define  RTL93XX_CFG_AM3_M0		GENMASK(15, 8)
-#define  RTL93XX_CFG_AM2_M2		GENMASK(7, 0)
-
-#define TGR_PRO_0_REG24			0x18
-#define  RTL93XX_CFG_AM3_M2		GENMASK(15, 8)
-#define  RTL93XX_CFG_AM3_M1		GENMASK(7, 0)
-
-#define TGR_PRO_0_REG29			0x1d
-#define  RTL93XX_SW_AM_PD		BIT(11)
-#define  RTL93XX_USXG_INTF_CH3_RX	BIT(10)
-
-/* PAGE_TGR_PRO_1 */
-
-#define TGR_PRO_1_REG06			0x06
-#define  RTL93XX_CFG_QHSG_TXCFG_MAC_CH0	GENMASK(15, 0)
-
-#define TGR_PRO_1_REG08			0x08
-#define  RTL93XX_CFG_QHSG_TXCFG_MAC_CH1	GENMASK(15, 0)
-
-#define TGR_PRO_1_REG10			0x0a
-#define  RTL93XX_CFG_QHSG_TXCFG_MAC_CH2	GENMASK(15, 0)
-
-#define TGR_PRO_1_REG12			0x0c
-#define  RTL93XX_CFG_QHSG_TXCFG_MAC_CH3	GENMASK(15, 0)
-
-#define TGR_PRO_1_REG16			0x10
-#define  RTL93XX_CFG_QHSG_AN_OPC	GENMASK(7, 0)
-#define   RTL93XX_CFG_QHSG_AN_OPC_STD	0x03
-#define   RTL93XX_CFG_QHSG_AN_OPC_RTK	0xaa
-
-#define TGR_PRO_1_REG17			0x11
-#define  RTL93XX_CFG_QHSG_AN_EN_CH3	BIT(3)
-#define  RTL93XX_CFG_QHSG_AN_EN_CH2	BIT(2)
-#define  RTL93XX_CFG_QHSG_AN_EN_CH1	BIT(1)
-#define  RTL93XX_CFG_QHSG_AN_EN_CH0	BIT(0)
-
-/* PAGE_WDIG */
-
-#define WDIG_REG01			0x01
-/*
- * Gates a digital clock inside the SerDes. The exact block is unknown; it
- * appears to be used by all modes except USXGMII and 10GBASE-R. The bit name
- * is inherited from an earlier SerDes generation and has not been verified
- * on RTL931x. GLI could mean "GMII Line Interface" or "Gigabit Line Interface".
- */
-#define  RTL931X_STOP_GLI_CLK		BIT(0) /* Only used on DIGI_1(). */
-
-#define WDIG_REG02			0x02
-#define  RTL93XX_DBGO_SEL_0		GENMASK(15, 0)
-#define   RTL930X_DBGO_SEL_0_RXEQ_EVEN_LANE	0x2f
-#define   RTL930X_DBGO_SEL_0_RXEQ_ODD_LANE	0x31
-#define   RTL930X_DBGO_SEL_0_RX_STATUS		0x35
-#define   RTL931X_DBGO_SEL_0_RXEQ_EVEN_LANE	0x4b
-#define   RTL931X_DBGO_SEL_0_RXEQ_ODD_LANE	0x4c
-
-#define WDIG_REG09			0x09
-#define  RTL93XX_FRC_SDS_MD_VAL		GENMASK(11, 7)
-#define  RTL93XX_FRC_SDS_MD_ON		BIT(6)
-
-#define WDIG_REG20			0x14
-#define  RTL93XX_RXEQ_COEF_LEQ_GRAY	GENMASK(7, 3)
-#define  RTL93XX_RXEQ_COEF_TAPX		GENMASK(5, 0)
-#define  RTL930X_RXEQ_COEF_DCVS		GENMASK(4, 0)
-#define  RTL930X_RXEQ_COEF_VTHN		GENMASK(5, 3)
-#define  RTL930X_RXEQ_COEF_VTHP		GENMASK(2, 0)
-#define  RTL930X_RXCAL_FGCAL_BIN	GENMASK(5, 0)
-#define  RTL931X_RXEQ_COEF_VTHN		GENMASK(7, 4)
-#define  RTL931X_RXEQ_COEF_VTHP		GENMASK(3, 0)
-
-/* PAGE_ANA_MISC */
-
-#define ANA_MISC_REG00			0x00
-#define  RTL93XX_FRC_CMU_EN		GENMASK(11, 10)
-#define   RTL93XX_FRC_CMU_EN_UNFORCED	FIELD_PREP(RTL93XX_FRC_CMU_EN, 0x0)
-#define   RTL93XX_FRC_CMU_EN_FORCE_OFF	FIELD_PREP(RTL93XX_FRC_CMU_EN, 0x1)
-#define   RTL93XX_FRC_CMU_EN_FORCE_ON	FIELD_PREP(RTL93XX_FRC_CMU_EN, 0x3)
-#define  RTL93XX_FRC_PDOWN		GENMASK(7, 6)
-#define   RTL93XX_FRC_PDOWN_FORCE_DOWN	FIELD_PREP(RTL93XX_FRC_PDOWN, 0x3)
-#define   RTL93XX_FRC_PDOWN_UNFORCED	FIELD_PREP(RTL93XX_FRC_PDOWN, 0x0)
-#define  RTL93XX_FRC_RX_EN		GENMASK(5, 4)
-#define   RTL93XX_FRC_RX_EN_FORCE_ON	FIELD_PREP(RTL93XX_FRC_RX_EN, 0x3)
-#define   RTL93XX_FRC_RX_EN_FORCE_OFF	FIELD_PREP(RTL93XX_FRC_RX_EN, 0x1)
-#define  RTL93XX_FRC_V2ANALOG		GENMASK(1, 0)
-#define   RTL93XX_FRC_V2ANALOG_UNFORCED	FIELD_PREP(RTL93XX_FRC_V2ANALOG, 0x0)
-#define   RTL93XX_FRC_V2ANALOG_FORCE_OFF	FIELD_PREP(RTL93XX_FRC_V2ANALOG, 0x1)
-
-/* PAGE_ANA_COM */
-
-#define ANA_COM_REG06			0x06
-#define  RTL930X_RX_DEBUG_SEL		GENMASK(11, 6)
-#define   RTL930X_RX_DEBUG_SEL_LEQ	0x10
-#define   RTL930X_RX_DEBUG_SEL_COEF	0x20
-
-/* PAGE_ANA_SPD - all ANA_SPD_XXXX pages share common layout */
-
-#define ANA_SPD_REG00			0x00
-#define  RTL931X_PRE_AMP_EN		BIT(1)
-#define  RTL931X_POST_AMP_EN		BIT(0)
-
-#define ANA_SPD_REG01			0x01
-#define  RTL931X_POST_AMP		GENMASK(14, 10)
-#define  RTL931X_MAIN_AMP		GENMASK(9, 5)
-#define  RTL931X_PRE_AMP		GENMASK(4, 0)
-
-#define ANA_SPD_REG13			0x0d
-#define  RTL931X_RXEQ_LEQ_MANUAL_EN	BIT(7)
-#define  RTL931X_RXEQ_LEQ_INIT		GENMASK(6, 2)
-
-#define ANA_SPD_REG15			0x0f
-#define  RTL930X_LOAD_IN_INIT_ALL	GENMASK(13, 7) /* Includes undocumented bit 12. */
-#define  RTL930X_LOAD_IN_INIT_VTH	BIT(13)
-#define  RTL930X_LOAD_IN_INIT_TAP(t)	BIT((t) + 7)
-#define  RTL931X_LOAD_IN_INIT_ALL	GENMASK(12, 6) /* Includes undocumented bit 11. */
-#define  RTL931X_LOAD_IN_INIT_VTH	BIT(12)
-#define  RTL931X_LOAD_IN_INIT_TAP(t)	BIT((t) + 6)
-
-#define ANA_SPD_REG19			0x13
-#define  RTL930X_VTHP_INIT		GENMASK(5, 3)
-#define  RTL930X_VTHN_INIT		GENMASK(2, 0)
-
-#define ANA_SPD_REG20			0x14
-#define  RTL931X_RX_COEF_SEL		GENMASK(10, 5)
-#define   RTL931X_RX_COEF_SEL_VTH	0x0c
-
-#define ANA_SPD_REG21			0x15
-#define  RTL930X_RXCAL_OFFSET_RANGE	GENMASK(15, 14)
-#define  RTL930X_RX_EN_TEST		BIT(9)
-#define  RTL930X_RX_RUN			BIT(8)
-#define  RTL930X_RX_EN_SELF		BIT(4)
-#define  RTL931X_RX_DEBUG_SEL		GENMASK(11, 10)
-#define   RTL931X_RX_DEBUG_SEL_LEQ	0x01
-#define   RTL931X_RX_DEBUG_SEL_COEF	0x02
-
-#define ANA_SPD_REG22			0x16
-#define  RTL930X_RXEQ_LEQ_INIT_GRAY	GENMASK(14, 10)
-
-#define ANA_SPD_REG23			0x17
-#define  RTL930X_RXEQ_LEQ_HOLD		BIT(7)
-#define  RTL930X_RXEQ_LEQ_OFFSET		GENMASK(6, 2)
-
-#define ANA_SPD_REG24			0x18
-#define  RTL930X_RXEQ_LEQ_MANUAL_EN	BIT(15)
-
-/*
- * TAP0 in ANA_SPD_REG28, even only
- * TAP1 in ANA_SPD_REG29
- * TAP2 in ANA_SPD_REG31
- * TAP3 in ANA_SPD_EXT_REG00
- * TAP4 in ANA_SPD_EXT_REG01
- */
-#define RTL931X_TAPX_INIT_ODD		GENMASK(11, 6)
-#define RTL931X_TAPX_INIT_EVEN		GENMASK(5, 0)
-
-#define ANA_SPD_REG28			0x1c
-#define ANA_SPD_REG29			0x1d
-#define ANA_SPD_REG31			0x1f
-
-/* PAGE_ANA_SPD_EXT */
-
-#define ANA_SPD_EXT_REG00		0x00
-#define ANA_SPD_EXT_REG01		0x01
-#define  RTL930X_TX_PRE_AMP		GENMASK(15, 11)
-
-#define ANA_SPD_EXT_REG06		0x06
-#define  RTL930X_TX_POST_AMP		GENMASK(4, 0)
-
-#define ANA_SPD_EXT_REG07		0x07
-#define  RTL930X_TX_MAIN_AMP		GENMASK(8, 4)
-#define  RTL930X_TX_POST_AMP_EN		BIT(3)
-#define  RTL930X_TX_PRE_AMP_EN		BIT(0)
-
-#define ANA_SPD_EXT_REG12		0x0c
-#define  RTL930X_RX_COEF_SEL		GENMASK(5, 0)
-#define   RTL930X_RX_COEF_SEL_FGCAL_BIN	0x0e
-#define   RTL930X_RX_COEF_SEL_VTH	0x0c
-#define   RTL930X_RX_COEF_SEL_TAP_ODD(t)	((t) + 5)
-#define   RTL930X_RX_COEF_SEL_TAP_EVEN(t)	(t)
-
-#define ANA_SPD_EXT_REG18		0x12
-#define  RTL931X_VTHN_INIT		GENMASK(11, 8)
-#define  RTL931X_VTHP_INIT		GENMASK(7, 4)
-
-#define ANA_SPD_EXT_REG24		0x18
-#define  RTL930X_TX_IMPEDANCE		GENMASK(15, 12)
+#define RTPCS_931X_MUX_CHANNELS			4
 
 enum rtpcs_sds_type {
 	RTPCS_SDS_TYPE_UNKNOWN,
@@ -489,6 +106,12 @@ enum rtpcs_chip_version {
 	RTPCS_CHIP_V2,
 };
 
+enum rtpcs_rx_phase {
+	RTPCS_RX_PHASE_IDLE = 0,
+	RTPCS_RX_PHASE_CALIBRATION,
+	RTPCS_RX_PHASE_MONITORING,
+};
+
 struct rtpcs_ctrl;
 struct rtpcs_serdes;
 
@@ -502,8 +125,13 @@ struct rtpcs_sds_ops {
 			  u16 mask, u16 value);
 
 	/* optional */
-	int (*xsg_write)(struct rtpcs_serdes *sds, enum rtpcs_page page, int regnum,
-			 int bithigh, int bitlow, u16 value);
+	int (*xsg_write_mask)(struct rtpcs_serdes *sds, enum rtpcs_page page, int regnum,
+			      u16 mask, u16 value);
+	int (*get_xsgmii_link)(struct rtpcs_serdes *sds);
+	int (*rx_calibrate)(struct rtpcs_serdes *sds);
+	/* RX link watched by the link monitor, and its recovery, which rearms the monitor */
+	int (*rx_link_status)(struct rtpcs_serdes *sds);
+	int (*rx_recover)(struct rtpcs_serdes *sds);
 
 	int (*set_autoneg)(struct rtpcs_serdes *sds, unsigned int neg_mode,
 			   const unsigned long *advertising);
@@ -514,7 +142,8 @@ struct rtpcs_sds_ops {
 	int (*set_pll_select)(struct rtpcs_serdes *sds, enum rtpcs_sds_mode hw_mode,
 			      enum rtpcs_sds_pll_type pll);
 	int (*reset_cmu)(struct rtpcs_serdes *sds, enum rtpcs_sds_pll_type pll);
-	int (*set_power)(struct rtpcs_serdes *sds, bool on);
+	/* Quiesce the SerDes without changing mode or PLL allocation. */
+	int (*set_power_down)(struct rtpcs_serdes *sds, bool down);
 
 	int (*config_polarity)(struct rtpcs_serdes *sds, unsigned int tx_pol,
 			       unsigned int rx_pol);
@@ -533,6 +162,8 @@ struct rtpcs_sds_ops {
 				 enum rtpcs_sds_mode hw_mode);
 	/* optional: finalization that must follow power-up, e.g. RX calibration */
 	int (*post_config)(struct rtpcs_serdes *sds, enum rtpcs_sds_mode hw_mode);
+	/* optional: power off an idle SerDes until the next configuration */
+	int (*power_off)(struct rtpcs_serdes *sds);
 };
 
 struct rtpcs_serdes {
@@ -542,22 +173,25 @@ struct rtpcs_serdes {
 	enum rtpcs_sds_type type;
 	DECLARE_BITMAP(supported_modes, RTPCS_SDS_MODE_MAX);
 	struct {
-		struct regmap_field *mac_mode;
-		struct regmap_field *mac_mode_force;	/* nullable, 931x only */
+		struct regmap_field *mode;
+		struct regmap_field *mode_force;	/* nullable, 931x only */
 		struct regmap_field *usxgmii_submode;	/* nullable, 93xx only */
 	} swcore_regs;
 	struct rtpcs_link *link[RTPCS_MAX_LINKS_PER_SDS];
 	s16 link_port[RTPCS_MAX_LINKS_PER_SDS];
 
 	enum rtpcs_sds_mode hw_mode;
-	enum rtpcs_sds_usxgmii_submode usxgmii_submode;	/* only valid if hw_mode == RTPCS_SDS_MODE_USXGMII */
+	enum rtpcs_sds_usxgmii_submode usxgmii_submode;
 	enum rtpcs_sds_attachment attachment;
 	u8 id;
 	u8 num_of_links;
 	bool first_start;
 	struct delayed_work cali_work;
-	bool rxcal_pending;
+	enum rtpcs_rx_phase rx_phase;
 	u8 rxcal_tries;
+	struct delayed_work linkmon_work;
+	u8 rxmon_down;
+	u64 rxmon_recovery_after;
 };
 
 struct rtpcs_ctrl {
@@ -576,7 +210,9 @@ struct rtpcs_link {
 	struct rtpcs_ctrl *ctrl;
 	struct phylink_pcs pcs;
 	struct rtpcs_serdes *sds;
+	u64 media_generation;
 	int port;
+	bool enabled;
 };
 
 struct rtpcs_config {
@@ -592,6 +228,7 @@ struct rtpcs_config {
 	const struct phylink_pcs_ops *pcs_ops;
 	const struct rtpcs_sds_ops *sds_ops;
 	enum rtpcs_page phy_page;	/* page mirroring standard PHY registers (BMCR, ...) */
+	enum rtpcs_page sym_err_page;	/* digital symbol-error counters */
 	const s16 *sds_hw_mode_vals;   /* enum rtpcs_sds_mode, -1 = unsupported */
 
 	int (*init)(struct rtpcs_ctrl *ctrl);
@@ -610,8 +247,6 @@ struct rtpcs_sds_tx_config {
 	u8 post_amp;
 	u8 impedance;
 };
-
-/* Calculation helpers */
 
 static int rtpcs_sds_to_mmd(enum rtpcs_page sds_page, int sds_regnum)
 {
@@ -641,12 +276,7 @@ static u32 rtpcs_gray_to_binary(u32 gray_code)
 	return binary;
 }
 
-/*
- * Basic helpers
- *
- * These work on the plain SerDes ID. They shouldn't be used except for
- * implementing the SerDes read/write ops.
- */
+/* Raw SerDes-ID accessors for implementing register operations. */
 
 static int __rtpcs_sds_read_raw(struct rtpcs_ctrl *ctrl, int sds_id, enum rtpcs_page page,
 				int regnum, int bithigh, int bitlow)
@@ -715,12 +345,6 @@ static int rtpcs_generic_sds_op_write_mask(struct rtpcs_serdes *sds, enum rtpcs_
 
 /* Convenience helpers */
 
-static int rtpcs_sds_read_bits(struct rtpcs_serdes *sds, enum rtpcs_page page, int regnum,
-			       int bithigh, int bitlow)
-{
-	return sds->ops->read(sds, page, regnum, bithigh, bitlow);
-}
-
 static int rtpcs_sds_write_bits(struct rtpcs_serdes *sds, enum rtpcs_page page, int regnum,
 				int bithigh, int bitlow, u16 value)
 {
@@ -743,22 +367,19 @@ static int rtpcs_sds_write(struct rtpcs_serdes *sds, enum rtpcs_page page, int r
 	return sds->ops->write(sds, page, regnum, 15, 0, value);
 }
 
-static int rtpcs_sds_xsg_write_bits(struct rtpcs_serdes *sds, enum rtpcs_page page, int regnum,
-				    int bithigh, int bitlow, u16 value)
+static int rtpcs_sds_xsg_write_mask(struct rtpcs_serdes *sds, enum rtpcs_page page, int regnum,
+				    u16 mask, u16 value)
 {
-	if (!sds->ops->xsg_write)
+	if (!sds->ops->xsg_write_mask)
 		return -ENOTSUPP;
 
-	return sds->ops->xsg_write(sds, page, regnum, bithigh, bitlow, value);
+	return sds->ops->xsg_write_mask(sds, page, regnum, mask, value);
 }
 
 static int rtpcs_sds_xsg_write(struct rtpcs_serdes *sds, enum rtpcs_page page, int regnum,
 			       u16 value)
 {
-	if (!sds->ops->xsg_write)
-		return -ENOTSUPP;
-
-	return sds->ops->xsg_write(sds, page, regnum, 15, 0, value);
+	return rtpcs_sds_xsg_write_mask(sds, page, regnum, 0xffff, value);
 }
 
 /* Other helpers */
@@ -807,7 +428,6 @@ static int rtpcs_sds_select_hw_mode(struct rtpcs_serdes *sds, phy_interface_t if
 
 	*submode = RTPCS_SDS_USXGMII_SM_NONE;
 
-	/* turn off SerDes when there are no links */
 	if (!n_links) {
 		*hw_mode = RTPCS_SDS_MODE_OFF;
 		return 0;
@@ -864,34 +484,24 @@ static int rtpcs_sds_select_hw_mode(struct rtpcs_serdes *sds, phy_interface_t if
 	return 0;
 }
 
-static int rtpcs_sds_select_attachment(enum rtpcs_sds_mode hw_mode,
-				       enum rtpcs_sds_attachment *attachment)
+static enum rtpcs_sds_attachment
+rtpcs_media_attachment(const struct phylink_media *media)
 {
-	switch (hw_mode) {
-	case RTPCS_SDS_MODE_OFF:
-		*attachment = RTPCS_SDS_ATTACH_NONE;
-		break;
-	case RTPCS_SDS_MODE_100BASEX:
-	case RTPCS_SDS_MODE_1000BASEX:
-	case RTPCS_SDS_MODE_2500BASEX:
-	case RTPCS_SDS_MODE_10GBASER:
-		*attachment = RTPCS_SDS_ATTACH_FIBER;
-		break;
+	switch (media->type) {
+	case PHYLINK_MEDIA_NONE:
+		return RTPCS_SDS_ATTACH_NONE;
+	case PHYLINK_MEDIA_UNSPEC:
+	case PHYLINK_MEDIA_PHY:
+		return RTPCS_SDS_ATTACH_PHY;
+	case PHYLINK_MEDIA_DAC_PASSIVE:
+		/* An unspecified length uses the long-cable profile. */
+		return media->cable_len_m && media->cable_len_m < 3 ?
+			RTPCS_SDS_ATTACH_DAC_SHORT : RTPCS_SDS_ATTACH_DAC_LONG;
 	default:
-		/*
-		 * SGMII, QSGMII, XSGMII and USXGMII always run into a PHY, be
-		 * it on-board or embedded in an SFP copper module; either way
-		 * the SerDes-to-PHY trace is short and the PHY equalizes for
-		 * itself on the far end.
-		 */
-		*attachment = RTPCS_SDS_ATTACH_PHY;
-		break;
+		/* Active cables and optics use the ordinary module profile. */
+		return RTPCS_SDS_ATTACH_FIBER;
 	}
-
-	return 0;
 }
-
-/* Generic auto-negotiation config */
 
 static int rtpcs_generic_sds_set_autoneg(struct rtpcs_serdes *sds, unsigned int neg_mode,
 					 const unsigned long *advertising)
@@ -988,14 +598,6 @@ static int rtpcs_sds_apply_config(struct rtpcs_serdes *sds,
 	return 0;
 }
 
-/*
- * Allocate a regmap_field on the SoC-side register map for this SerDes and
- * store the resulting pointer in *dst. Convenience helper for per-SerDes
- * register fields computed from the SerDes ID. Taking reg/lsb/msb as
- * integer arguments (rather than a struct reg_field) keeps callers free of
- * either local reg_field declarations or compound-literal casts, since
- * REG_FIELD() is a brace-initializer and not a usable expression.
- */
 static int rtpcs_sds_alloc_field(struct rtpcs_serdes *sds, struct regmap_field **dst,
 				 u32 reg, u8 lsb, u8 msb)
 {
@@ -1005,15 +607,10 @@ static int rtpcs_sds_alloc_field(struct rtpcs_serdes *sds, struct regmap_field *
 	return PTR_ERR_OR_ZERO(*dst);
 }
 
-/*
- * Write the SerDes MAC mode register. This is the common minimum shared by
- * all variants. Variant-specific extras (force bit, companion registers,
- * USXGMII submode, post-write delay) live in per-variant wrappers.
- */
-static int rtpcs_sds_set_mac_mode(struct rtpcs_serdes *sds, enum rtpcs_sds_mode hw_mode)
+static int rtpcs_sds_set_swcore_mode(struct rtpcs_serdes *sds, enum rtpcs_sds_mode hw_mode)
 {
 	const struct rtpcs_config *cfg = sds->ctrl->cfg;
-	int val;
+	int val, ret;
 
 	if (hw_mode >= RTPCS_SDS_MODE_MAX)
 		return -EINVAL;
@@ -1022,7 +619,148 @@ static int rtpcs_sds_set_mac_mode(struct rtpcs_serdes *sds, enum rtpcs_sds_mode 
 	if (val < 0)
 		return -EOPNOTSUPP;
 
-	return regmap_field_write(sds->swcore_regs.mac_mode, val);
+	ret = regmap_field_write(sds->swcore_regs.mode, val);
+	if (ret)
+		return ret;
+
+	if (sds->swcore_regs.mode_force)
+		return regmap_field_write(sds->swcore_regs.mode_force, 1);
+
+	return 0;
+}
+
+/* Caller holds ctrl->lock, including when invalidating state during shutdown. */
+static void rtpcs_sds_set_cached_mode(struct rtpcs_serdes *sds,
+				      enum rtpcs_sds_mode hw_mode,
+				      enum rtpcs_sds_usxgmii_submode submode)
+{
+	sds->hw_mode = hw_mode;
+	sds->usxgmii_submode = submode;
+}
+
+static int rtpcs_sds_set_hw_mode(struct rtpcs_serdes *sds, enum rtpcs_sds_mode hw_mode,
+				 enum rtpcs_sds_usxgmii_submode submode)
+{
+	int ret;
+
+	lockdep_assert_held(&sds->ctrl->lock);
+
+	ret = sds->ops->set_hw_mode(sds, hw_mode, submode);
+	if (ret)
+		return ret;
+
+	rtpcs_sds_set_cached_mode(sds, hw_mode, submode);
+
+	return 0;
+}
+
+/* RX link monitor */
+
+static bool rtpcs_sds_has_enabled_links(struct rtpcs_serdes *sds)
+{
+	lockdep_assert_held(&sds->ctrl->lock);
+
+	for (int i = 0; i < RTPCS_MAX_LINKS_PER_SDS; i++)
+		if (sds->link[i] && sds->link[i]->enabled)
+			return true;
+
+	return false;
+}
+
+static void rtpcs_sds_arm_linkmon(struct rtpcs_serdes *sds)
+{
+	struct rtpcs_link *link;
+
+	lockdep_assert_held(&sds->ctrl->lock);
+
+	sds->rxmon_down = 0;
+	WRITE_ONCE(sds->rx_phase, RTPCS_RX_PHASE_MONITORING);
+	dev_dbg(sds->ctrl->dev, "SerDes %u: RX link monitor armed\n", sds->id);
+	mod_delayed_work(system_dfl_wq, &sds->linkmon_work,
+			 msecs_to_jiffies(RTPCS_RXMON_POLL_MS));
+
+	/* Request a fresh link-state read after the batch, whether it passed or not. */
+	for (int i = 0; i < RTPCS_MAX_LINKS_PER_SDS; i++) {
+		link = sds->link[i];
+		if (link && link->enabled)
+			phylink_pcs_change(&link->pcs, true);
+	}
+}
+
+static void rtpcs_sds_linkmon_work_handler(struct work_struct *work)
+{
+	struct rtpcs_serdes *sds;
+	int link, ret;
+
+	sds = container_of(to_delayed_work(work), struct rtpcs_serdes, linkmon_work);
+
+	mutex_lock(&sds->ctrl->lock);
+	if (sds->rx_phase != RTPCS_RX_PHASE_MONITORING)
+		goto unlock;
+
+	/* A SerDes without power_off stays up when its links are disabled; leave it alone then. */
+	if (!rtpcs_sds_has_enabled_links(sds)) {
+		sds->rxmon_down = 0;
+		goto rearm;
+	}
+
+	link = sds->ops->rx_link_status(sds);
+	if (link < 0) {
+		sds->rxmon_down = 0;
+		dev_err_ratelimited(sds->ctrl->dev, "SerDes %u: RX link monitor read failed: %d\n",
+				    sds->id, link);
+		goto rearm;
+	}
+	if (link) {
+		if (sds->rxmon_down)
+			dev_dbg(sds->ctrl->dev, "SerDes %u: RX link recovered during debounce\n",
+				sds->id);
+		sds->rxmon_down = 0;
+		goto rearm;
+	}
+
+	/* Saturate the debounce count while waiting for the recovery deadline. */
+	if (sds->rxmon_down < RTPCS_RXMON_DOWN_SAMPLES) {
+		sds->rxmon_down++;
+		dev_dbg(sds->ctrl->dev, "SerDes %u: RX link down, sample %u/%u\n",
+			sds->id, sds->rxmon_down, RTPCS_RXMON_DOWN_SAMPLES);
+	}
+	if (sds->rxmon_down < RTPCS_RXMON_DOWN_SAMPLES ||
+	    time_before64(get_jiffies_64(), sds->rxmon_recovery_after))
+		goto rearm;
+
+	dev_dbg(sds->ctrl->dev, "SerDes %u: RX link loss confirmed, recovering\n", sds->id);
+	ret = sds->ops->rx_recover(sds);
+	sds->rxmon_recovery_after = get_jiffies_64() +
+				    msecs_to_jiffies(RTPCS_RXMON_RECOVERY_MS);
+	if (!ret)
+		goto unlock;
+
+	/* A successful recovery rearms the monitor; after a failure, poll on and retry. */
+	dev_err_ratelimited(sds->ctrl->dev, "SerDes %u: RX link recovery failed: %d\n",
+			    sds->id, ret);
+
+rearm:
+	queue_delayed_work(system_dfl_wq, &sds->linkmon_work,
+			   msecs_to_jiffies(RTPCS_RXMON_POLL_MS));
+unlock:
+	mutex_unlock(&sds->ctrl->lock);
+}
+
+static void rtpcs_sds_cancel_rx_work(void *data)
+{
+	struct rtpcs_serdes *sds = data;
+
+	scoped_guard(mutex, &sds->ctrl->lock) {
+		WRITE_ONCE(sds->rx_phase, RTPCS_RX_PHASE_IDLE);
+		sds->rxmon_recovery_after = 0;
+	}
+
+	/* Unused work items remain zeroed in the SerDes allocation. */
+	if (sds->cali_work.work.func)
+		cancel_delayed_work_sync(&sds->cali_work);
+	if (sds->linkmon_work.work.func)
+		cancel_delayed_work_sync(&sds->linkmon_work);
 }
 
 /* Variant-specific functions */
@@ -1153,19 +891,13 @@ static int rtpcs_838x_sds_activate(struct rtpcs_serdes *sds)
 	return rtpcs_838x_sds_power(sds, true);
 }
 
-/*
- * RTL838X wrapper: after setting the MAC mode, SerDes 4-5 also need the
- * companion INT_MODE_CTRL field written.
- *
- * RTL838X doesn't support USXGMII, thus no submodes.
- */
 static int rtpcs_838x_sds_set_mode(struct rtpcs_serdes *sds, enum rtpcs_sds_mode hw_mode,
 				   enum rtpcs_sds_usxgmii_submode submode)
 {
 	u8 int_mode_shift, int_mode_val;
 	int ret;
 
-	ret = rtpcs_sds_set_mac_mode(sds, hw_mode);
+	ret = rtpcs_sds_set_swcore_mode(sds, hw_mode);
 	if (ret)
 		return ret;
 
@@ -1242,6 +974,7 @@ static int rtpcs_838x_sds_config_hw_mode(struct rtpcs_serdes *sds, enum rtpcs_sd
 static int rtpcs_838x_sds_probe(struct rtpcs_serdes *sds)
 {
 	u8 lsb = (5 - sds->id) * 5;
+	int ret;
 
 	sds->type = RTPCS_SDS_TYPE_5G;
 
@@ -1251,8 +984,14 @@ static int rtpcs_838x_sds_probe(struct rtpcs_serdes *sds)
 	 * SDS_MODE_SEL packs 5-bit fields in reverse order: SDS 0 at [25:29],
 	 * SDS 5 at [0:4].
 	 */
-	return rtpcs_sds_alloc_field(sds, &sds->swcore_regs.mac_mode,
-				     RTPCS_838X_SDS_MODE_SEL, lsb, lsb + 4);
+	ret = rtpcs_sds_alloc_field(sds, &sds->swcore_regs.mode,
+				    RTPCS_838X_SDS_MODE_SEL, lsb, lsb + 4);
+	if (ret)
+		return ret;
+
+	INIT_DELAYED_WORK(&sds->linkmon_work, rtpcs_sds_linkmon_work_handler);
+
+	return devm_add_action_or_reset(sds->ctrl->dev, rtpcs_sds_cancel_rx_work, sds);
 }
 
 static int rtpcs_838x_init(struct rtpcs_ctrl *ctrl)
@@ -1267,8 +1006,61 @@ static int rtpcs_838x_init(struct rtpcs_ctrl *ctrl)
 	return regmap_write(ctrl->map, RTPCS_838X_RST_GLB_CTRL_0, 0x10); /* SW_SERDES_RST */
 }
 
+/* The SDK trusts the QSGMII lane sync only from the second and third of three reads */
+static int rtpcs_838x_sds_rx_link_status(struct rtpcs_serdes *sds)
+{
+	int val;
+
+	if (sds->hw_mode != RTPCS_SDS_MODE_QSGMII)
+		return -EOPNOTSUPP;
+
+	for (int i = 0; i < 3; i++) {
+		val = rtpcs_sds_read(sds, PAGE_SDS_EXT, SDS_EXT_REG29);
+		if (val < 0)
+			return val;
+		if (i && (val & RTL838X_QSG_LINK_STS) != RTL838X_QSG_LINK_STS)
+			return 0;
+	}
+
+	return 1;
+}
+
+/* The SerDes reset of the SDK's QSGMII watchdog */
+static int rtpcs_838x_sds_rx_recover(struct rtpcs_serdes *sds)
+{
+	static const u16 ext0_seq[] = { 0x4040, 0x4740, 0x47c0, 0x4000 };
+	int ret;
+
+	ret = rtpcs_sds_write_mask(sds, PAGE_SDS_EXT, SDS_EXT_REG09,
+				   RTL838X_RX_EN_SELF, RTL838X_RX_EN_SELF);
+	if (!ret)
+		ret = rtpcs_sds_write_mask(sds, PAGE_SDS_EXT, SDS_EXT_REG09,
+					   RTL838X_RX_EN_SELF, 0);
+	for (int i = 0; !ret && i < ARRAY_SIZE(ext0_seq); i++)
+		ret = rtpcs_sds_write(sds, PAGE_SDS_EXT, 0x0, ext0_seq[i]);
+	if (ret)
+		return ret;
+
+	rtpcs_83xx_sds_soft_reset(sds);
+
+	ret = rtpcs_sds_write_mask(sds, PAGE_SDS, SDS_REG00,
+				   RTL838X_SDS_EN_RX | RTL838X_SDS_EN_TX, 0);
+	if (!ret)
+		ret = rtpcs_sds_write_mask(sds, PAGE_SDS, SDS_REG00,
+					   RTL838X_SDS_EN_RX | RTL838X_SDS_EN_TX,
+					   RTL838X_SDS_EN_RX | RTL838X_SDS_EN_TX);
+	if (ret)
+		return ret;
+
+	rtpcs_sds_arm_linkmon(sds);
+	return 0;
+}
+
 static int rtpcs_838x_sds_post_config(struct rtpcs_serdes *sds, enum rtpcs_sds_mode hw_mode)
 {
+	if (hw_mode == RTPCS_SDS_MODE_QSGMII)
+		rtpcs_sds_arm_linkmon(sds);
+
 	/*
 	 * Run a switch queue reset after the first start of a SerDes. This recovers ports that
 	 * were already connected during boot and will not pass traffic. Sometimes the bug can
@@ -1354,7 +1146,7 @@ static int rtpcs_839x_sds_probe(struct rtpcs_serdes *sds)
 	u8 lsb = (id % 8) * 4;
 	int ret;
 
-	ret = rtpcs_sds_alloc_field(sds, &sds->swcore_regs.mac_mode,
+	ret = rtpcs_sds_alloc_field(sds, &sds->swcore_regs.mode,
 				    RTPCS_839X_MAC_SERDES_IF_CTRL + (id / 8) * 4,
 				    lsb, lsb + 3);
 	if (ret)
@@ -1489,10 +1281,6 @@ static int rtpcs_839x_init(struct rtpcs_ctrl *ctrl)
 	return 0;
 }
 
-/*
- * These no-op stubs satisfy the mandatory activate/deactivate contract until
- * real power sequencing is implemented.
- */
 static int rtpcs_839x_sds_deactivate(struct rtpcs_serdes *sds)
 {
 	return rtpcs_sds_write_mask(sds, PAGE_FIB, MII_BMCR, BMCR_PDOWN, BMCR_PDOWN);
@@ -1504,10 +1292,6 @@ static int rtpcs_839x_sds_activate(struct rtpcs_serdes *sds)
 	return rtpcs_sds_write_mask(sds, PAGE_FIB, MII_BMCR, BMCR_PDOWN, 0);
 }
 
-/*
- * Keep this as a no-op stub until RTL839x is extended to do proper configuration
- * here. E.g., the still missing SGMII, 100BASEX and 1000BASEX setup should go here.
- */
 static int rtpcs_839x_sds_config_hw_mode(struct rtpcs_serdes *sds, enum rtpcs_sds_mode hw_mode)
 {
 	/* TODO: proper setup of 100Base-X, 1000Base-X and SGMII needed */
@@ -1525,7 +1309,7 @@ static int rtpcs_839x_sds_set_mode(struct rtpcs_serdes *sds, enum rtpcs_sds_mode
 				   enum rtpcs_sds_usxgmii_submode submode)
 {
 	/* USXGMII not supported, thus no submode handling */
-	return rtpcs_sds_set_mac_mode(sds, hw_mode);
+	return rtpcs_sds_set_swcore_mode(sds, hw_mode);
 }
 
 /* RTL93XX */
@@ -1544,20 +1328,207 @@ static const s16 rtpcs_93xx_sds_hw_mode_vals[RTPCS_SDS_MODE_MAX] = {
 	[RTPCS_SDS_MODE_USXGMII]		= RTPCS_93XX_SDS_MODE_USXGMII,
 };
 
-static bool rtpcs_93xx_sds_10gr_link_up(struct rtpcs_serdes *sds)
+static int rtpcs_93xx_sds_set_analog_power_down(struct rtpcs_serdes *sds, bool down)
 {
-	int link;
+	int power_down, rx_enable;
 
-	/* Link status may be latched low; the second read is current state. */
+	power_down = down ? RTL93XX_FRC_PDOWN_FORCE_DOWN : RTL93XX_FRC_PDOWN_UNFORCED;
+	rx_enable = down ? RTL93XX_FRC_RX_EN_FORCE_OFF : RTL93XX_FRC_RX_EN_FORCE_ON;
+
+	return rtpcs_sds_write_mask(sds, PAGE_ANA_MISC, ANA_MISC_REG00,
+				    RTL93XX_FRC_PDOWN | RTL93XX_FRC_RX_EN,
+				    power_down | rx_enable);
+}
+
+/* Caller holds ctrl->lock across channel selection and counter access. */
+static int rtpcs_93xx_sds_sym_err_get(struct rtpcs_serdes *sds,
+				      enum rtpcs_sds_mode hw_mode)
+{
+	enum rtpcs_page page = sds->ctrl->cfg->sym_err_page;
+	u32 value;
+	int ret;
+
+	if (hw_mode == RTPCS_SDS_MODE_USXGMII &&
+	    sds->usxgmii_submode == RTPCS_SDS_USXGMII_SM_10GQXGMII) {
+		/* No counter is known for QXGMII; calibration relies on link status. */
+		return 0;
+	}
+
+	if (hw_mode == RTPCS_SDS_MODE_10GBASER ||
+	    (hw_mode == RTPCS_SDS_MODE_USXGMII &&
+	     sds->usxgmii_submode == RTPCS_SDS_USXGMII_SM_10GSXGMII)) {
+		ret = rtpcs_sds_read(sds, PAGE_TGR_STD_1, TGR_STD_1_REG01);
+		if (ret < 0)
+			return ret;
+
+		return FIELD_GET(GENMASK(7, 0), ret);
+	}
+
+	switch (hw_mode) {
+	case RTPCS_SDS_MODE_QSGMII:
+	case RTPCS_SDS_MODE_XSGMII:
+		/* ALL_SYMBOLERR_CNT_NEW */
+		ret = rtpcs_sds_read(sds, page, SDS_EXT_REG01);
+		if (ret < 0)
+			return ret;
+
+		value = FIELD_GET(GENMASK(15, 8), ret) << 16;
+
+		ret = rtpcs_sds_read(sds, page, SDS_EXT_REG00);
+		if (ret < 0)
+			return ret;
+
+		return value | ret;
+	case RTPCS_SDS_MODE_100BASEX:
+	case RTPCS_SDS_MODE_1000BASEX:
+	case RTPCS_SDS_MODE_2500BASEX:
+	case RTPCS_SDS_MODE_SGMII:
+	case RTPCS_SDS_MODE_USXGMII:
+		/* MUX_SYMBOLERR_CNT_NEW, channel 0 */
+		ret = rtpcs_sds_write_mask(sds, page, SDS_EXT_REG24, GENMASK(2, 0), 0);
+		if (ret < 0)
+			return ret;
+
+		ret = rtpcs_sds_read(sds, page, SDS_EXT_REG03);
+		if (ret < 0)
+			return ret;
+
+		value = FIELD_GET(GENMASK(15, 8), ret) << 16;
+
+		ret = rtpcs_sds_read(sds, page, SDS_EXT_REG02);
+		if (ret < 0)
+			return ret;
+
+		return value | ret;
+	default:
+		return -EINVAL;
+	}
+}
+
+static void rtpcs_93xx_sds_sym_err_clear(struct rtpcs_serdes *sds,
+					 enum rtpcs_sds_mode hw_mode)
+{
+	enum rtpcs_page page = sds->ctrl->cfg->sym_err_page;
+	int channels;
+
+	switch (hw_mode) {
+	case RTPCS_SDS_MODE_USXGMII:
+		if (sds->usxgmii_submode != RTPCS_SDS_USXGMII_SM_10GSXGMII) {
+			channels = 1;
+			break;
+		}
+		fallthrough;
+	case RTPCS_SDS_MODE_10GBASER:
+		/* Discard the read-to-clear 10G block-error count. */
+		rtpcs_sds_read(sds, PAGE_TGR_STD_1, TGR_STD_1_REG01);
+		return;
+	case RTPCS_SDS_MODE_SGMII:
+	case RTPCS_SDS_MODE_XSGMII:
+		for (int channel = 0; channel < 4; channel++) {
+			rtpcs_sds_xsg_write_mask(sds, PAGE_SDS_EXT, 0x18, GENMASK(2, 0), channel);
+			rtpcs_sds_xsg_write_mask(sds, PAGE_SDS_EXT, 0x3, GENMASK(15, 8), 0x0);
+			rtpcs_sds_xsg_write(sds, PAGE_SDS_EXT, 0x2, 0x0);
+		}
+
+		rtpcs_sds_xsg_write(sds, PAGE_SDS_EXT, 0x0, 0x0);
+		rtpcs_sds_xsg_write_mask(sds, PAGE_SDS_EXT, 0x1, GENMASK(15, 8), 0x0);
+		return;
+	case RTPCS_SDS_MODE_QSGMII:
+		channels = 4;
+		break;
+	case RTPCS_SDS_MODE_100BASEX:
+	case RTPCS_SDS_MODE_1000BASEX:
+	case RTPCS_SDS_MODE_2500BASEX:
+		channels = 1;
+		break;
+	default:
+		return;
+	}
+
+	for (int channel = 0; channel < channels; channel++) {
+		rtpcs_sds_write_bits(sds, page, 0x18, 2, 0, channel);
+		rtpcs_sds_write_bits(sds, page, 0x3, 15, 8, 0x0);
+		rtpcs_sds_write_bits(sds, page, 0x2, 15, 0, 0x0);
+	}
+
+	if (channels > 1) {
+		rtpcs_sds_write_bits(sds, page, 0x0, 15, 0, 0x0);
+		rtpcs_sds_write_bits(sds, page, 0x1, 15, 8, 0x0);
+	}
+}
+
+static int rtpcs_93xx_sds_rxcal_ready(struct rtpcs_serdes *sds)
+{
+	struct rtpcs_serdes *even_sds = rtpcs_sds_get_even(sds);
+	u16 rx_idle_mask;
+	int ret;
+
+	switch (sds->hw_mode) {
+	case RTPCS_SDS_MODE_10GBASER:
+	case RTPCS_SDS_MODE_USXGMII:
+	case RTPCS_SDS_MODE_XSGMII:
+		break;
+	default:
+		return -EOPNOTSUPP;
+	}
+
+	rx_idle_mask = (sds == even_sds) ? RTL93XX_RX_IDLE_EVEN_LANE : RTL93XX_RX_IDLE_ODD_LANE;
+	ret = rtpcs_sds_write_mask(even_sds, PAGE_WDIG, WDIG_REG02,
+				   RTL93XX_DBGO_SEL_0, RTL93XX_DBGO_SEL_0_RX_STATUS);
+	if (ret < 0)
+		return ret;
+
+	ret = rtpcs_sds_read(even_sds, PAGE_WDIG, WDIG_REG20);
+	if (ret < 0)
+		return ret;
+	ret = !!(ret & rx_idle_mask);
+	dev_dbg(sds->ctrl->dev, "SerDes %u: RX readiness: mode=%u RX_IDLE=%d (%s)\n",
+		sds->id, sds->hw_mode, ret, ret ? "waiting" : "ready");
+	return !ret;
+}
+
+static int rtpcs_93xx_sds_10gr_link_status(struct rtpcs_serdes *sds, bool *latch_sts)
+{
+	int latch, link;
+
+	/* Retain the SDK's double read of the RX link register. */
 	link = rtpcs_sds_read(sds, PAGE_TGR_STD_1, TGR_STD_1_REG00);
 	if (link < 0)
-		return false;
+		return link;
 
 	link = rtpcs_sds_read(sds, PAGE_TGR_STD_1, TGR_STD_1_REG00);
 	if (link < 0)
-		return false;
+		return link;
+
+	/* Reading latched status clears any recorded link loss. */
+	latch = rtpcs_sds_read(sds, PAGE_TGR_STD_0, TGR_STD_0_REG01);
+	if (latch < 0)
+		return latch;
+
+	if (latch_sts)
+		*latch_sts = !!(latch & RTL93XX_RX_LINK_LATCH);
 
 	return (link & RTL93XX_10GBASE_R_T_RX_LINK) == RTL93XX_10GBASE_R_T_RX_LINK;
+}
+
+/* Caller holds ctrl->lock to serialize mode changes and SerDes access. */
+static int rtpcs_93xx_sds_rx_link_status(struct rtpcs_serdes *sds)
+{
+	switch (sds->hw_mode) {
+	case RTPCS_SDS_MODE_10GBASER:
+	case RTPCS_SDS_MODE_USXGMII:
+		return rtpcs_93xx_sds_10gr_link_status(sds, NULL);
+	case RTPCS_SDS_MODE_XSGMII:
+		return sds->ops->get_xsgmii_link(sds);
+	default:
+		return -EOPNOTSUPP;
+	}
+}
+
+/* Restore the baseline and calibrate again; calibration rearms the monitor */
+static int rtpcs_93xx_sds_rx_recover(struct rtpcs_serdes *sds)
+{
+	return sds->ops->post_config(sds, sds->hw_mode);
 }
 
 static int rtpcs_93xx_sds_set_autoneg(struct rtpcs_serdes *sds, unsigned int neg_mode,
@@ -1567,9 +1538,11 @@ static int rtpcs_93xx_sds_set_autoneg(struct rtpcs_serdes *sds, unsigned int neg
 
 	switch (sds->hw_mode) {
 	case RTPCS_SDS_MODE_XSGMII:
-		en_val = neg_mode == PHYLINK_PCS_NEG_INBAND_ENABLED ? 0x0 : 0x1;
+		en_val = (neg_mode == PHYLINK_PCS_NEG_INBAND_ENABLED) ?
+			 RTL93XX_SDS_FRC_AN_UNFORCED : RTL93XX_SDS_FRC_AN_FORCE_OFF;
 
-		return rtpcs_sds_xsg_write_bits(sds, PAGE_SDS, 0x2, 9, 8, en_val);
+		return rtpcs_sds_xsg_write_mask(sds, PAGE_SDS, SDS_REG02,
+						RTL93XX_SDS_FRC_AN, en_val);
 
 	case RTPCS_SDS_MODE_USXGMII:
 		/* forced USXGMII link not supported yet, always turn on USXGMII-AN */
@@ -1586,8 +1559,8 @@ static int rtpcs_93xx_sds_set_autoneg(struct rtpcs_serdes *sds, unsigned int neg
 static void rtpcs_93xx_sds_usxgmii_config(struct rtpcs_serdes *sds)
 {
 	/*
-	 * Some USXGMII settings are labelled QHSG, presumably because USXGMII and
-	 * (Realtek-proprietary) QHSGMII share a functional block.
+	 * USXGMII and QHSGMII presumably share a functional block, hence the
+	 * QHSG-named controls used here.
 	 */
 
 	/* undocumented; part of USXGMII patch sequences in the SDK */
@@ -1607,10 +1580,10 @@ static void rtpcs_93xx_sds_usxgmii_config(struct rtpcs_serdes *sds)
 	/* USXGMII AN mode */
 	rtpcs_sds_write_mask(sds, PAGE_TGR_PRO_1, TGR_PRO_1_REG16, RTL93XX_CFG_QHSG_AN_OPC,
 			     RTL93XX_CFG_QHSG_AN_OPC_STD);
-	rtpcs_sds_write_mask(sds, PAGE_TGR_PRO_0, TGR_PRO_0_REG18, RTL93XX_CFG_AM_INSERT_PD,
+	rtpcs_sds_write_mask(sds, PAGE_TGR_PRO_0, TGR_PRO_0_REG18, RTL93XX_CFG_AM_INSERT_PERIOD,
 			     0xa4);
 
-	/* clear alignment markers */
+	/* Clear alignment-marker configuration registers. */
 	rtpcs_sds_write_mask(sds, PAGE_TGR_PRO_0, TGR_PRO_0_REG19,
 			     RTL93XX_CFG_AM0_M1 | RTL93XX_CFG_AM0_M0, 0x0);
 	rtpcs_sds_write_mask(sds, PAGE_TGR_PRO_0, TGR_PRO_0_REG20,
@@ -1624,11 +1597,11 @@ static void rtpcs_93xx_sds_usxgmii_config(struct rtpcs_serdes *sds)
 	rtpcs_sds_write_mask(sds, PAGE_TGR_PRO_0, TGR_PRO_0_REG24,
 			     RTL93XX_CFG_AM3_M2 | RTL93XX_CFG_AM3_M1, 0x0);
 
-	rtpcs_sds_write_mask(sds, PAGE_TGR_PRO_0, TGR_PRO_0_REG14, RTL93XX_USXG_AN_ENABLE,
-			     RTL93XX_USXG_AN_ENABLE);
+	rtpcs_sds_write_mask(sds, PAGE_TGR_PRO_0, TGR_PRO_0_REG14, RTL93XX_USXG_AN_TABLE,
+			     RTL93XX_USXG_AN_TABLE);
 	rtpcs_sds_write_mask(sds, PAGE_TGR_PRO_0, TGR_PRO_0_REG29,
-			     RTL93XX_SW_AM_PD | RTL93XX_USXG_INTF_CH3_RX,
-			     RTL93XX_USXG_INTF_CH3_RX);
+			     RTL93XX_USXG_SYNC_HEADER,
+			     FIELD_PREP(RTL93XX_USXG_SYNC_HEADER, 0x1));
 
 	rtpcs_sds_write_mask(sds, PAGE_TGR_PRO_0, TGR_PRO_0_REG03, RTL93XX_CFG_EEE_EN,
 			     RTL93XX_CFG_EEE_EN);
@@ -1662,20 +1635,22 @@ static int rtpcs_93xx_sds_get_pll_config(struct rtpcs_serdes *sds, enum rtpcs_sd
 					 enum rtpcs_sds_pll_speed *speed)
 {
 	struct rtpcs_serdes *even_sds = rtpcs_sds_get_even(sds);
-	int sbit, speed_val;
+	int speed_val;
 
 	/*
 	 * PLL config is shared between adjacent SerDes in the even lane. Each SerDes defines
 	 * what PLL it needs (ring or LC) while the PLL itself stores the current speed.
 	 */
 
-	sbit = pll == RTPCS_SDS_PLL_TYPE_LC ? 8 : 12;
-	speed_val = rtpcs_sds_read_bits(even_sds, PAGE_ANA_MISC, 0x12, sbit + 3, sbit);
+	speed_val = rtpcs_sds_read(even_sds, PAGE_ANA_MISC, ANA_MISC_REG18);
 	if (speed_val < 0)
 		return speed_val;
 
-	/* bit 0 is force-bit, bits [3:1] are speed selector */
-	*speed = (enum rtpcs_sds_pll_speed)(speed_val >> 1);
+	if (pll == RTPCS_SDS_PLL_TYPE_LC)
+		speed_val = FIELD_GET(RTL93XX_FRC_CMU_SPD_LC_VAL, speed_val);
+	else
+		speed_val = FIELD_GET(RTL93XX_FRC_CMU_SPD_RING_VAL, speed_val);
+	*speed = (enum rtpcs_sds_pll_speed)speed_val;
 	return 0;
 }
 
@@ -1683,7 +1658,7 @@ static int rtpcs_93xx_sds_set_pll_config(struct rtpcs_serdes *sds, enum rtpcs_sd
 					 enum rtpcs_sds_pll_speed speed)
 {
 	struct rtpcs_serdes *even_sds = rtpcs_sds_get_even(sds);
-	int sbit = pll == RTPCS_SDS_PLL_TYPE_LC ? 8 : 12;
+	u16 mask, val;
 	int ret;
 
 	if (speed >= RTPCS_SDS_PLL_SPD_END)
@@ -1700,13 +1675,22 @@ static int rtpcs_93xx_sds_set_pll_config(struct rtpcs_serdes *sds, enum rtpcs_sd
 	 * LC PLL. As it is unclear if disabling PLLs has any positive or negative effect,
 	 * always activate both.
 	 */
-	ret = rtpcs_sds_write_bits(even_sds, PAGE_ANA_MISC, 0x12, 3, 0, 0xf);
+	mask = RTL93XX_FRC_CMU_EN_LC | RTL93XX_FRC_CMU_EN_RING;
+	val = RTL93XX_FRC_CMU_EN_LC_FORCE_ON | RTL93XX_FRC_CMU_EN_RING_FORCE_ON;
+	ret = rtpcs_sds_write_mask(even_sds, PAGE_ANA_MISC, ANA_MISC_REG18, mask, val);
 	if (ret < 0)
 		return ret;
 
-	/* bit 0 is force-bit, bits [3:1] are speed selector */
-	ret = rtpcs_sds_write_bits(even_sds, PAGE_ANA_MISC, 0x12, sbit + 3, sbit,
-				   (speed << 1) | BIT(0));
+	if (pll == RTPCS_SDS_PLL_TYPE_LC) {
+		mask = RTL93XX_FRC_CMU_SPD_LC_ON | RTL93XX_FRC_CMU_SPD_LC_VAL;
+		val = RTL93XX_FRC_CMU_SPD_LC_ON |
+		      FIELD_PREP(RTL93XX_FRC_CMU_SPD_LC_VAL, speed);
+	} else {
+		mask = RTL93XX_FRC_CMU_SPD_RING_ON | RTL93XX_FRC_CMU_SPD_RING_VAL;
+		val = RTL93XX_FRC_CMU_SPD_RING_ON |
+		      FIELD_PREP(RTL93XX_FRC_CMU_SPD_RING_VAL, speed);
+	}
+	ret = rtpcs_sds_write_mask(even_sds, PAGE_ANA_MISC, ANA_MISC_REG18, mask, val);
 	if (ret < 0)
 		return ret;
 
@@ -1714,6 +1698,24 @@ static int rtpcs_93xx_sds_set_pll_config(struct rtpcs_serdes *sds, enum rtpcs_sd
 		ret = sds->ops->reset_cmu(sds, pll);
 
 	return ret;
+}
+
+/* Override switch-core mode selection through the SerDes-local mode field. */
+static int rtpcs_93xx_sds_set_mode_override(struct rtpcs_serdes *sds, enum rtpcs_sds_mode hw_mode)
+{
+	u16 prg_val;
+	int raw;
+
+	if (hw_mode >= RTPCS_SDS_MODE_MAX)
+		return -EINVAL;
+
+	raw = sds->ctrl->cfg->sds_hw_mode_vals[hw_mode];
+	if (raw < 0)
+		return -EOPNOTSUPP;
+
+	prg_val = FIELD_PREP(RTL93XX_FRC_SDS_MD_VAL, raw) | RTL93XX_FRC_SDS_MD_ON;
+	return rtpcs_sds_write_mask(sds, PAGE_WDIG, WDIG_REG09,
+				    RTL93XX_FRC_SDS_MD_VAL | RTL93XX_FRC_SDS_MD_ON, prg_val);
 }
 
 static int rtpcs_93xx_sds_reconfigure_to_pll(struct rtpcs_serdes *sds,
@@ -1735,13 +1737,16 @@ static int rtpcs_93xx_sds_reconfigure_to_pll(struct rtpcs_serdes *sds,
 	if (ret < 0)
 		return ret;
 
-	ret = sds->ops->set_power(sds, false);
+	ret = sds->ops->set_power_down(sds, true);
 	if (ret < 0)
 		return ret;
 
-	ret = sds->ops->set_hw_mode(sds, RTPCS_SDS_MODE_OFF, RTPCS_SDS_USXGMII_SM_NONE);
+	/* Temporarily force the local SerDes OFF while reconfiguring the PLL. */
+	ret = rtpcs_93xx_sds_set_mode_override(sds, RTPCS_SDS_MODE_OFF);
 	if (ret < 0)
 		goto out_power_up;
+
+	rtpcs_sds_set_cached_mode(sds, RTPCS_SDS_MODE_OFF, RTPCS_SDS_USXGMII_SM_NONE);
 
 	ret = rtpcs_93xx_sds_set_pll_config(sds, pll, speed);
 	if (ret < 0)
@@ -1751,10 +1756,10 @@ static int rtpcs_93xx_sds_reconfigure_to_pll(struct rtpcs_serdes *sds,
 	if (ret < 0)
 		goto out_power_up;
 
-	ret = sds->ops->set_hw_mode(sds, hw_mode, submode);
+	ret = rtpcs_sds_set_hw_mode(sds, hw_mode, submode);
 
 out_power_up:
-	power_ret = sds->ops->set_power(sds, true);
+	power_ret = sds->ops->set_power_down(sds, false);
 
 	return ret < 0 ? ret : power_ret;
 }
@@ -1843,6 +1848,24 @@ pll_setup:
 	return ret;
 }
 
+static int rtpcs_93xx_sds_power_off(struct rtpcs_serdes *sds)
+{
+	struct rtpcs_serdes *even_sds = rtpcs_sds_get_even(sds);
+	struct rtpcs_serdes *nb_sds = rtpcs_sds_get_neighbor(sds);
+	int ret;
+
+	ret = sds->ops->deactivate(sds);
+	if (ret)
+		return ret;
+
+	/* Release the shared CMU if both lanes of the pair are off. */
+	if (nb_sds->hw_mode == RTPCS_SDS_MODE_OFF)
+		return rtpcs_sds_write_mask(even_sds, PAGE_ANA_MISC, ANA_MISC_REG18,
+					    RTL93XX_FRC_CMU_EN_LC | RTL93XX_FRC_CMU_EN_RING, 0);
+
+	return 0;
+}
+
 static const s16 rtpcs_93xx_sds_usxgmii_submodes[RTPCS_SDS_USXGMII_SM_MAX] = {
 	[RTPCS_SDS_USXGMII_SM_NONE]       = -1,
 	[RTPCS_SDS_USXGMII_SM_10GSXGMII]  = RTPCS_93XX_SDS_USXGMII_SUBMODE_10GSX,
@@ -1867,70 +1890,28 @@ static int rtpcs_93xx_sds_apply_usxgmii_submode(struct rtpcs_serdes *sds,
 	return regmap_field_write(sds->swcore_regs.usxgmii_submode, val);
 }
 
-/*
- * RTL93XX wrapper: set MAC mode, then handle variant-specific extras:
- * - post-write delay (required on 930x)
- * - force-mode bit (931x only; nullable field)
- *
- * Each extra no-ops on the variant that doesn't need it — either because
- * the corresponding regmap_field is NULL, or because the mode doesn't match.
- */
-static int rtpcs_93xx_sds_set_mac_mode(struct rtpcs_serdes *sds, enum rtpcs_sds_mode hw_mode)
+static int rtpcs_93xx_sds_set_swcore_mode(struct rtpcs_serdes *sds,
+					  enum rtpcs_sds_mode hw_mode,
+					  enum rtpcs_sds_usxgmii_submode submode)
 {
 	int ret;
 
-	ret = rtpcs_sds_set_mac_mode(sds, hw_mode);
-	if (ret)
-		return ret;
-	msleep(10);
-
-	if (sds->swcore_regs.mac_mode_force) {
-		ret = regmap_field_write(sds->swcore_regs.mac_mode_force, 1);
+	if (hw_mode != RTPCS_SDS_MODE_OFF) {
+		ret = rtpcs_sds_write_mask(sds, PAGE_WDIG, WDIG_REG09,
+					   RTL93XX_FRC_SDS_MD_ON, 0);
 		if (ret)
 			return ret;
 	}
 
-	return 0;
-}
-
-/*
- * Bring up a MAC-driven mode: release the IP mode force-lock so the MAC
- * side takes over (deactivate forces IP=OFF; this undoes that), set the
- * MAC mode, then apply the USXGMII submode if the mode needs one.
- */
-static int rtpcs_93xx_sds_set_mac_driven_mode(struct rtpcs_serdes *sds,
-					      enum rtpcs_sds_mode hw_mode,
-					      enum rtpcs_sds_usxgmii_submode submode)
-{
-	int ret;
-
-	ret = rtpcs_sds_write_mask(sds, PAGE_WDIG, WDIG_REG09,
-				   RTL93XX_FRC_SDS_MD_ON, 0);
+	ret = rtpcs_sds_set_swcore_mode(sds, hw_mode);
 	if (ret)
 		return ret;
+	msleep(10);
 
-	ret = rtpcs_93xx_sds_set_mac_mode(sds, hw_mode);
-	if (ret)
-		return ret;
+	if (hw_mode == RTPCS_SDS_MODE_OFF)
+		return rtpcs_93xx_sds_set_mode_override(sds, RTPCS_SDS_MODE_OFF);
 
 	return rtpcs_93xx_sds_apply_usxgmii_submode(sds, submode);
-}
-
-static int rtpcs_93xx_sds_set_ip_mode(struct rtpcs_serdes *sds, enum rtpcs_sds_mode hw_mode)
-{
-	u16 prg_val;
-	int raw;
-
-	if (hw_mode >= RTPCS_SDS_MODE_MAX)
-		return -EINVAL;
-
-	raw = sds->ctrl->cfg->sds_hw_mode_vals[hw_mode];
-	if (raw < 0)
-		return -EOPNOTSUPP;
-
-	prg_val = FIELD_PREP(RTL93XX_FRC_SDS_MD_VAL, raw) | RTL93XX_FRC_SDS_MD_ON;
-	return rtpcs_sds_write_mask(sds, PAGE_WDIG, WDIG_REG09,
-				    RTL93XX_FRC_SDS_MD_VAL | RTL93XX_FRC_SDS_MD_ON, prg_val);
 }
 
 static void rtpcs_93xx_sds_fill_caps(struct rtpcs_serdes *sds)
@@ -1968,7 +1949,6 @@ static int rtpcs_93xx_sds_get_cmu_page(enum rtpcs_sds_mode hw_mode)
 		return PAGE_ANA_3G1;
 	case RTPCS_SDS_MODE_QSGMII:
 		return PAGE_ANA_5G0;
-	//	return PAGE_ANA_6G0;
 	case RTPCS_SDS_MODE_XSGMII:
 	case RTPCS_SDS_MODE_USXGMII:
 	case RTPCS_SDS_MODE_10GBASER:
@@ -1978,10 +1958,61 @@ static int rtpcs_93xx_sds_get_cmu_page(enum rtpcs_sds_mode hw_mode)
 	}
 }
 
+static void rtpcs_93xx_sds_arm_rxcal(struct rtpcs_serdes *sds, unsigned int delay_ms)
+{
+	lockdep_assert_held(&sds->ctrl->lock);
+
+	sds->rxcal_tries = 0;
+	WRITE_ONCE(sds->rx_phase, RTPCS_RX_PHASE_CALIBRATION);
+	mod_delayed_work(system_dfl_wq, &sds->cali_work, msecs_to_jiffies(delay_ms));
+}
+
+static void rtpcs_93xx_rx_cali_work_handler(struct work_struct *work)
+{
+	struct rtpcs_serdes *sds;
+	int ret;
+
+	sds = container_of(to_delayed_work(work), struct rtpcs_serdes, cali_work);
+
+	mutex_lock(&sds->ctrl->lock);
+	dev_dbg(sds->ctrl->dev,
+		"SerDes %u: RX calibration worker entered, mode=%u phase=%u\n",
+		sds->id, sds->hw_mode, sds->rx_phase);
+	if (sds->rx_phase != RTPCS_RX_PHASE_CALIBRATION)
+		goto unlock;
+
+	ret = rtpcs_93xx_sds_rxcal_ready(sds);
+	if (ret < 0)
+		dev_err_ratelimited(sds->ctrl->dev, "SerDes %u: RX calibration readiness check failed: %d\n",
+				    sds->id, ret);
+	if (ret <= 0) {
+		queue_delayed_work(system_dfl_wq, &sds->cali_work,
+				   msecs_to_jiffies(RTPCS_RXCAL_POLL_MS));
+		goto unlock;
+	}
+
+	sds->rxcal_tries++;
+	ret = sds->ops->rx_calibrate(sds);
+	dev_dbg(sds->ctrl->dev, "SerDes %u: RX calibration attempt %u/%u returned %d\n",
+		sds->id, sds->rxcal_tries, RTPCS_RXCAL_MAX_TRIES, ret);
+	if (ret < 0) {
+		if (sds->rxcal_tries < RTPCS_RXCAL_MAX_TRIES) {
+			queue_delayed_work(system_dfl_wq, &sds->cali_work,
+					   msecs_to_jiffies(RTPCS_RXCAL_RETRY_MS));
+			goto unlock;
+		}
+		dev_warn(sds->ctrl->dev, "SerDes %u: RX calibration did not pass after %u attempts: %d\n",
+			 sds->id, sds->rxcal_tries, ret);
+	}
+	rtpcs_sds_arm_linkmon(sds);
+unlock:
+	mutex_unlock(&sds->ctrl->lock);
+}
+
 /* RTL930X */
 
 /* This mapping is not coherent so it cannot be expressed arithmetically */
-static const struct reg_field rtpcs_930x_mac_mode_fields[RTPCS_930X_SERDES_CNT] = {
+static const struct reg_field rtpcs_930x_swcore_mode_fields[RTPCS_930X_SERDES_CNT] = {
 	[0]  = REG_FIELD(RTPCS_930X_SDS_MODE_SEL_0,  0,  4),
 	[1]  = REG_FIELD(RTPCS_930X_SDS_MODE_SEL_0,  6, 10),
 	[2]  = REG_FIELD(RTPCS_930X_SDS_MODE_SEL_0, 12, 16),
@@ -2042,41 +2073,24 @@ static int rtpcs_930x_sds_get_phys_sds_id(int sds_id, int page)
 	return sds_id;
 }
 
-/* Caller holds ctrl->lock to serialize mode changes and SerDes access. */
-static bool rtpcs_930x_sds_rx_link_up(struct rtpcs_serdes *sds)
+static int rtpcs_930x_sds_get_xsgmii_link(struct rtpcs_serdes *sds)
 {
 	int phys_sds_id, val, i;
 
-	switch (sds->hw_mode) {
-	case RTPCS_SDS_MODE_10GBASER:
-	case RTPCS_SDS_MODE_USXGMII:
-		return rtpcs_93xx_sds_10gr_link_up(sds);
+	if (sds->id != 2 && sds->id != 3)
+		return -EOPNOTSUPP;
 
-	case RTPCS_SDS_MODE_XSGMII:
-		if (sds->id != 2 && sds->id != 3)
-			return false;
-
-		phys_sds_id = rtpcs_930x_sds_get_phys_sds_id(sds->id, PAGE_SDS_EXT);
-
-		for (i = 0; i < 2; i++) {
-			val = __rtpcs_sds_read_raw(sds->ctrl, phys_sds_id + i,
-						  PAGE_SDS_EXT, SDS_EXT_REG29, 15, 0);
-			if (val < 0) {
-				dev_err(sds->ctrl->dev,
-					"SerDes %u: RX link-status read failed on backing SerDes %d: %d\n",
-					sds->id, phys_sds_id + i, val);
-				return false;
-			}
-
-			if ((val & RTL930X_XSG_LINK_STS) != RTL930X_XSG_LINK_STS)
-				return false;
-		}
-
-		return true;
-
-	default:
-		return false;
+	phys_sds_id = rtpcs_930x_sds_get_phys_sds_id(sds->id, PAGE_SDS_EXT);
+	for (i = 0; i < 2; i++) {
+		val = __rtpcs_sds_read_raw(sds->ctrl, phys_sds_id + i,
+					   PAGE_SDS_EXT, SDS_EXT_REG29, 15, 0);
+		if (val < 0)
+			return val;
+		if ((val & RTL93XX_XSG_LINK_STS) != RTL93XX_XSG_LINK_STS)
+			return 0;
 	}
+
+	return 1;
 }
 
 static int rtpcs_930x_sds_op_read(struct rtpcs_serdes *sds, enum rtpcs_page page, int regnum,
@@ -2103,14 +2117,8 @@ static int rtpcs_930x_sds_op_write_mask(struct rtpcs_serdes *sds, enum rtpcs_pag
 	return __rtpcs_sds_write_mask(sds->ctrl, sds_id, page, regnum, mask, value);
 }
 
-/*
- * Realtek uses some nasty logic for digital parts of SerDes 2 and 3.
- *
- * This implements 'dal_longan_sds_xsg_field_write' and a combination of
- * '_rtl9300_serdes_index_to_physical' and '_rtl9300_serdes_reg_write' from the SDK.
- */
-static int rtpcs_930x_sds_op_xsg_write(struct rtpcs_serdes *sds, enum rtpcs_page page, int regnum,
-				       int bithigh, int bitlow, u16 value)
+static int rtpcs_930x_sds_op_xsg_write_mask(struct rtpcs_serdes *sds, enum rtpcs_page page,
+					    int regnum, u16 mask, u16 value)
 {
 	int phys_sds_id, ret;
 
@@ -2118,13 +2126,11 @@ static int rtpcs_930x_sds_op_xsg_write(struct rtpcs_serdes *sds, enum rtpcs_page
 		return -ENOTSUPP;
 
 	phys_sds_id = rtpcs_930x_sds_get_phys_sds_id(sds->id, page);
-	ret = __rtpcs_sds_write_raw(sds->ctrl, phys_sds_id, page, regnum, bithigh, bitlow,
-				    value);
+	ret = __rtpcs_sds_write_mask(sds->ctrl, phys_sds_id, page, regnum, mask, value);
 	if (ret)
 		return ret;
 
-	return __rtpcs_sds_write_raw(sds->ctrl, phys_sds_id + 1, page, regnum, bithigh, bitlow,
-				     value);
+	return __rtpcs_sds_write_mask(sds->ctrl, phys_sds_id + 1, page, regnum, mask, value);
 }
 
 static void rtpcs_930x_sds_rx_reset(struct rtpcs_serdes *sds,
@@ -2144,24 +2150,25 @@ static void rtpcs_930x_sds_rx_reset(struct rtpcs_serdes *sds,
 
 	page = rtpcs_93xx_sds_get_cmu_page(hw_mode);
 
-	rtpcs_sds_write_mask(sds, page, ANA_SPD_REG21, RTL930X_RX_EN_SELF,
+	rtpcs_sds_write_mask(sds, page, ANA_RATE_REG21, RTL930X_RX_EN_SELF,
 			     RTL930X_RX_EN_SELF);
 	usleep_range(5000, 6000);
-	rtpcs_sds_write_mask(sds, page, ANA_SPD_REG21, RTL930X_RX_EN_SELF, 0);
+	rtpcs_sds_write_mask(sds, page, ANA_RATE_REG21, RTL930X_RX_EN_SELF, 0);
 }
 
 static int rtpcs_930x_sds_get_pll_select(struct rtpcs_serdes *sds, enum rtpcs_sds_pll_type *pll)
 {
 	struct rtpcs_serdes *even_sds = rtpcs_sds_get_even(sds);
-	int pbit = (sds == even_sds) ? 4 : 6;
+	u16 value_mask;
 	int pll_sel;
 
-	pll_sel = rtpcs_sds_read_bits(even_sds, PAGE_ANA_MISC, 0x12, pbit + 1, pbit);
+	value_mask = (sds == even_sds) ? RTL93XX_FRC_LC_MODE_VAL_EVEN :
+					 RTL93XX_FRC_LC_MODE_VAL_ODD;
+	pll_sel = rtpcs_sds_read(even_sds, PAGE_ANA_MISC, ANA_MISC_REG18);
 	if (pll_sel < 0)
 		return pll_sel;
 
-	/* bit 0 is force-bit, bit 1 is PLL selector */
-	*pll = (enum rtpcs_sds_pll_type)(pll_sel >> 1);
+	*pll = (enum rtpcs_sds_pll_type)!!(pll_sel & value_mask);
 	return 0;
 }
 
@@ -2169,30 +2176,39 @@ static int rtpcs_930x_sds_set_pll_select(struct rtpcs_serdes *sds, enum rtpcs_sd
 					 enum rtpcs_sds_pll_type pll)
 {
 	struct rtpcs_serdes *even_sds = rtpcs_sds_get_even(sds);
-	int pbit = (sds == even_sds) ? 4 : 6;
+	u16 force_mask, value_mask, val;
 
-	/* PLL selection in even lane register. bit 0 is force-bit, bit 1 is PLL selector */
-	return rtpcs_sds_write_bits(even_sds, PAGE_ANA_MISC, 0x12, pbit + 1, pbit,
-				    (pll << 1) | BIT(0));
+	force_mask = (sds == even_sds) ? RTL93XX_FRC_LC_MODE_EVEN :
+					 RTL93XX_FRC_LC_MODE_ODD;
+	value_mask = (sds == even_sds) ? RTL93XX_FRC_LC_MODE_VAL_EVEN :
+					 RTL93XX_FRC_LC_MODE_VAL_ODD;
+	val = force_mask;
+	if (pll == RTPCS_SDS_PLL_TYPE_LC)
+		val |= value_mask;
+
+	return rtpcs_sds_write_mask(even_sds, PAGE_ANA_MISC, ANA_MISC_REG18,
+				    force_mask | value_mask, val);
 }
 
 static int rtpcs_930x_sds_reset_cmu(struct rtpcs_serdes *sds, enum rtpcs_sds_pll_type pll)
 {
 	struct rtpcs_serdes *even_sds = rtpcs_sds_get_even(sds);
-	int reset_sequence[4] = { 3, 2, 3, 1 };
-	int bit, i, ret;
+	u16 enable_mask = (pll == RTPCS_SDS_PLL_TYPE_LC) ?
+			  RTL930X_FRC_CMU_EN_LC_VAL : RTL930X_FRC_CMU_EN_RING_VAL;
+	u16 force_mask = (pll == RTPCS_SDS_PLL_TYPE_LC) ?
+			 RTL930X_FRC_CMU_EN_LC_ON : RTL930X_FRC_CMU_EN_RING_ON;
+	const u16 reset_sequence[] = {
+		force_mask | enable_mask,
+		force_mask,
+		force_mask | enable_mask,
+		enable_mask,
+	};
+	int i, ret;
 
-	/*
-	 * After the PLL speed has changed, the CMU must take over the new values. The models
-	 * of the Otto platform have different reset sequences. Luckily it always boils down
-	 * to flipping two bits in a special sequence.
-	 */
-
-	bit = pll == RTPCS_SDS_PLL_TYPE_LC ? 2 : 0;
-
+	/* Toggle the selected CMU after changing the PLL speed. */
 	for (i = 0; i < ARRAY_SIZE(reset_sequence); i++) {
-		ret = rtpcs_sds_write_bits(even_sds, PAGE_ANA_COM, 0x0b, bit + 1, bit,
-					   reset_sequence[i]);
+		ret = rtpcs_sds_write_mask(even_sds, PAGE_ANA_COM, ANA_COM_REG11,
+					   force_mask | enable_mask, reset_sequence[i]);
 		if (ret < 0)
 			return ret;
 	}
@@ -2202,7 +2218,8 @@ static int rtpcs_930x_sds_reset_cmu(struct rtpcs_serdes *sds, enum rtpcs_sds_pll
 static int rtpcs_930x_sds_wait_clock_ready(struct rtpcs_serdes *sds)
 {
 	struct rtpcs_serdes *even_sds = rtpcs_sds_get_even(sds);
-	int i, ready, ret, ready_cnt = 0, bit = (sds == even_sds) ? 4 : 5;
+	int i, ready, ret, ready_cnt = 0;
+	u16 clk_ready_mask;
 
 	/*
 	 * While reconfiguring a SerDes it might take some time until its clock is in sync with
@@ -2210,36 +2227,26 @@ static int rtpcs_930x_sds_wait_clock_ready(struct rtpcs_serdes *sds)
 	 * GPL sources it is enough to verify that 3 consecutive clock ready checks say "ok".
 	 */
 
+	clk_ready_mask = (sds == even_sds) ? RTL930X_CLK_READY_EVEN_LANE :
+					     RTL930X_CLK_READY_ODD_LANE;
 	for (i = 0; i < 20; i++) {
 		usleep_range(10000, 15000);
 
 		ret = rtpcs_sds_write_mask(even_sds, PAGE_WDIG, WDIG_REG02,
-					   RTL93XX_DBGO_SEL_0, RTL930X_DBGO_SEL_0_RX_STATUS);
+					   RTL93XX_DBGO_SEL_0, RTL93XX_DBGO_SEL_0_RX_STATUS);
 		if (ret)
 			return ret;
 
-		ready = rtpcs_sds_read_bits(even_sds, PAGE_WDIG, 0x14, bit, bit);
+		ready = rtpcs_sds_read(even_sds, PAGE_WDIG, WDIG_REG20);
 		if (ready < 0)
 			return ready;
 
-		ready_cnt = ready ? ready_cnt + 1 : 0;
+		ready_cnt = (ready & clk_ready_mask) ? ready_cnt + 1 : 0;
 		if (ready_cnt >= 3)
 			return 0;
 	}
 
 	return -EBUSY;
-}
-
-static int rtpcs_930x_sds_set_power(struct rtpcs_serdes *sds, bool on)
-{
-	int power_down, rx_enable;
-
-	power_down = on ? RTL93XX_FRC_PDOWN_UNFORCED : RTL93XX_FRC_PDOWN_FORCE_DOWN;
-	rx_enable = on ? RTL93XX_FRC_RX_EN_FORCE_ON : RTL93XX_FRC_RX_EN_FORCE_OFF;
-
-	return rtpcs_sds_write_mask(sds, PAGE_ANA_MISC, ANA_MISC_REG00,
-				    RTL93XX_FRC_PDOWN | RTL93XX_FRC_RX_EN,
-				    power_down | rx_enable);
 }
 
 static void rtpcs_930x_sds_reset_state_machine(struct rtpcs_serdes *sds)
@@ -2254,7 +2261,7 @@ static void rtpcs_930x_sds_reset_state_machine(struct rtpcs_serdes *sds)
 static int rtpcs_930x_sds_init_state_machine(struct rtpcs_serdes *sds,
 					     enum rtpcs_sds_mode hw_mode)
 {
-	int loopback, cnt = 20, ret;
+	int link, loopback, cnt = 20, ret;
 
 	if (hw_mode != RTPCS_SDS_MODE_10GBASER)
 		return 0;
@@ -2275,7 +2282,12 @@ static int rtpcs_930x_sds_init_state_machine(struct rtpcs_serdes *sds,
 	while (cnt-- && ret) {
 		rtpcs_930x_sds_reset_state_machine(sds);
 
-		if (rtpcs_93xx_sds_10gr_link_up(sds))
+		link = rtpcs_93xx_sds_10gr_link_status(sds, NULL);
+		if (link < 0) {
+			ret = link;
+			break;
+		}
+		if (link)
 			ret = 0;
 	}
 
@@ -2295,11 +2307,11 @@ static int rtpcs_930x_sds_set_mode(struct rtpcs_serdes *sds, enum rtpcs_sds_mode
 	case RTPCS_SDS_MODE_1000BASEX:
 	case RTPCS_SDS_MODE_2500BASEX:
 	case RTPCS_SDS_MODE_10GBASER:
-		ret = rtpcs_93xx_sds_set_ip_mode(sds, hw_mode);
+		ret = rtpcs_93xx_sds_set_mode_override(sds, hw_mode);
 		break;
 
 	default:
-		ret = rtpcs_93xx_sds_set_mac_driven_mode(sds, hw_mode, submode);
+		ret = rtpcs_93xx_sds_set_swcore_mode(sds, hw_mode, submode);
 		break;
 	}
 	if (ret)
@@ -2320,21 +2332,11 @@ static int rtpcs_930x_sds_deactivate(struct rtpcs_serdes *sds)
 	int ret;
 
 	/* Power down the SerDes core analog block. */
-	ret = rtpcs_930x_sds_set_power(sds, false);
+	ret = rtpcs_93xx_sds_set_analog_power_down(sds, true);
 	if (ret)
 		return ret;
 
-	/* Force MAC and IP mode registers to OFF, leaving the SerDes inert. */
-	ret = rtpcs_93xx_sds_set_mac_mode(sds, RTPCS_SDS_MODE_OFF);
-	if (ret)
-		return ret;
-
-	ret = rtpcs_93xx_sds_set_ip_mode(sds, RTPCS_SDS_MODE_OFF);
-	if (ret)
-		return ret;
-
-	/* Disable fiber RX. */
-	ret = rtpcs_sds_write_bits(sds, PAGE_ANA_MISC, 2, 12, 12, 1);
+	ret = rtpcs_93xx_sds_set_swcore_mode(sds, RTPCS_SDS_MODE_OFF, RTPCS_SDS_USXGMII_SM_NONE);
 	if (ret)
 		return ret;
 
@@ -2352,14 +2354,15 @@ static int rtpcs_930x_sds_activate(struct rtpcs_serdes *sds)
 	int ret;
 
 	/* Power up the SerDes core analog block and reset its RX path. */
-	ret = rtpcs_930x_sds_set_power(sds, true);
+	ret = rtpcs_93xx_sds_set_analog_power_down(sds, false);
 	if (ret)
 		return ret;
 
 	rtpcs_930x_sds_rx_reset(sds, sds->hw_mode);
 
-	/* Enable fiber RX. */
-	ret = rtpcs_sds_write_bits(sds, PAGE_ANA_MISC, 2, 12, 12, 0);
+	/* Release any inherited BER-notify override. */
+	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_MISC, ANA_MISC_REG02,
+				   RTL930X_FRC_BER_NOTIFY_ON, 0);
 	if (ret)
 		return ret;
 
@@ -2386,14 +2389,14 @@ static int rtpcs_930x_sds_tx_config(struct rtpcs_serdes *sds, enum rtpcs_sds_mod
 	/* TX config happens on extended CMU page */
 	page = ret + 1;
 
-	ret = rtpcs_sds_write_mask(sds, page, ANA_SPD_EXT_REG24, RTL930X_TX_IMPEDANCE,
+	ret = rtpcs_sds_write_mask(sds, page, ANA_RATE_EXT_REG24, RTL930X_TX_IMPEDANCE,
 				   FIELD_PREP(RTL930X_TX_IMPEDANCE, tx_conf->impedance));
 
 	if (!ret)
-		ret = rtpcs_sds_write_mask(sds, page, ANA_SPD_EXT_REG01, RTL930X_TX_PRE_AMP,
+		ret = rtpcs_sds_write_mask(sds, page, ANA_RATE_EXT_REG01, RTL930X_TX_PRE_AMP,
 					   FIELD_PREP(RTL930X_TX_PRE_AMP, tx_conf->pre_amp));
 	if (!ret)
-		ret = rtpcs_sds_write_mask(sds, page, ANA_SPD_EXT_REG06, RTL930X_TX_POST_AMP,
+		ret = rtpcs_sds_write_mask(sds, page, ANA_RATE_EXT_REG06, RTL930X_TX_POST_AMP,
 					   FIELD_PREP(RTL930X_TX_POST_AMP, tx_conf->post_amp));
 
 	if (ret)
@@ -2403,7 +2406,7 @@ static int rtpcs_930x_sds_tx_config(struct rtpcs_serdes *sds, enum rtpcs_sds_mod
 	val = FIELD_PREP(RTL930X_TX_MAIN_AMP, tx_conf->main_amp) |
 	      (tx_conf->pre_amp ? RTL930X_TX_PRE_AMP_EN : 0) |
 	      (tx_conf->post_amp ? RTL930X_TX_POST_AMP_EN : 0);
-	return rtpcs_sds_write_mask(sds, page, ANA_SPD_EXT_REG07, mask, val);
+	return rtpcs_sds_write_mask(sds, page, ANA_RATE_EXT_REG07, mask, val);
 }
 
 static int rtpcs_930x_sds_rxeq_set_debug(struct rtpcs_serdes *sds, unsigned int debug_sel)
@@ -2417,7 +2420,7 @@ static int rtpcs_930x_sds_rxeq_set_debug(struct rtpcs_serdes *sds, unsigned int 
 	if (ret < 0)
 		return ret;
 
-	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG21, RTL930X_RX_EN_TEST,
+	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG21, RTL930X_RX_EN_TEST,
 				   RTL930X_RX_EN_TEST);
 	if (ret < 0)
 		return ret;
@@ -2452,50 +2455,11 @@ static int rtpcs_930x_sds_rxeq_dcvs_set_coef(struct rtpcs_serdes *sds, unsigned 
 				    lbit[dcvs_id], rtpcs_sign_mag_encode(dcvs_coef, 4));
 }
 
-__maybe_unused
-static int rtpcs_930x_sds_rxeq_dcvs_get_coef(struct rtpcs_serdes *sds, unsigned int dcvs_id,
-					     int *dcvs_coef)
-{
-	u8 manual_reg[6] = { 0x1e, 0x1e, 0x1e, 0x1e, 0x01, 0x02 };
-	u8 coeff_sel[6] = { 0x22, 0x23, 0x24, 0x25, 0x2c, 0x2d };
-	u8 manual_bit[6] = { 14, 13, 12, 11, 15, 11 };
-	int ret, val;
-
-	if (dcvs_id > 5)
-		return -EINVAL;
-
-	ret = rtpcs_930x_sds_rxeq_set_debug(sds, RTL930X_RX_DEBUG_SEL_COEF);
-	if (ret < 0)
-		return ret;
-
-	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G_EXT, ANA_SPD_EXT_REG12,
-				   RTL930X_RX_COEF_SEL,
-				   FIELD_PREP(RTL930X_RX_COEF_SEL, coeff_sel[dcvs_id]));
-	if (ret < 0)
-		return ret;
-	usleep_range(1000, 2000);
-
-	val = rtpcs_sds_read(sds, PAGE_WDIG, WDIG_REG20);
-	if (val < 0)
-		return val;
-
-	*dcvs_coef = rtpcs_sign_mag_decode(FIELD_GET(RTL930X_RXEQ_COEF_DCVS, val), 4);
-	val = rtpcs_sds_read_bits(sds, PAGE_ANA_10G, manual_reg[dcvs_id], manual_bit[dcvs_id],
-				  manual_bit[dcvs_id]);
-	if (val < 0)
-		return val;
-
-	dev_dbg(sds->ctrl->dev, "SerDes %u: DCVS %u, manual = %u, coefficient = %d\n",
-		sds->id, dcvs_id, val, *dcvs_coef);
-
-	return 0;
-}
-
 static int rtpcs_930x_sds_rxeq_leq_set_adapt(struct rtpcs_serdes *sds, bool enable)
 {
 	int ret;
 
-	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG24,
+	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG24,
 				   RTL930X_RXEQ_LEQ_MANUAL_EN,
 				   enable ? 0 : RTL930X_RXEQ_LEQ_MANUAL_EN);
 	if (!ret && enable)
@@ -2509,13 +2473,13 @@ static int rtpcs_930x_sds_rxeq_leq_set_coef(struct rtpcs_serdes *sds, unsigned i
 {
 	int ret;
 
-	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG23,
+	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG23,
 				   RTL930X_RXEQ_LEQ_OFFSET,
 				   FIELD_PREP(RTL930X_RXEQ_LEQ_OFFSET, offset));
 	if (ret < 0)
 		return ret;
 
-	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG22,
+	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG22,
 				    RTL930X_RXEQ_LEQ_INIT_GRAY,
 				    FIELD_PREP(RTL930X_RXEQ_LEQ_INIT_GRAY, leq_gray));
 }
@@ -2536,7 +2500,7 @@ static int rtpcs_930x_sds_rxeq_leq_get_coef(struct rtpcs_serdes *sds)
 	gray = FIELD_GET(RTL93XX_RXEQ_COEF_LEQ_GRAY, ret);
 	bin = rtpcs_gray_to_binary(gray);
 
-	ret = rtpcs_sds_read(sds, PAGE_ANA_10G, ANA_SPD_REG24);
+	ret = rtpcs_sds_read(sds, PAGE_ANA_10G, ANA_RATE_REG24);
 	if (ret < 0)
 		return ret;
 
@@ -2549,7 +2513,7 @@ static int rtpcs_930x_sds_rxeq_leq_get_coef(struct rtpcs_serdes *sds)
 
 static int rtpcs_930x_sds_rxeq_vth_set_adapt(struct rtpcs_serdes *sds, bool enable)
 {
-	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG15, RTL930X_LOAD_IN_INIT_VTH,
+	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG15, RTL930X_LOAD_IN_INIT_VTH,
 				    enable ? 0 : RTL930X_LOAD_IN_INIT_VTH);
 }
 
@@ -2560,7 +2524,7 @@ static int rtpcs_930x_sds_rxeq_vth_set_value(struct rtpcs_serdes *sds, unsigned 
 
 	val = FIELD_PREP(RTL930X_VTHP_INIT, vth_p) | FIELD_PREP(RTL930X_VTHN_INIT, vth_n);
 
-	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG19,
+	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG19,
 				    RTL930X_VTHP_INIT | RTL930X_VTHN_INIT, val);
 }
 
@@ -2573,7 +2537,7 @@ static int rtpcs_930x_sds_rxeq_vth_get(struct rtpcs_serdes *sds, unsigned int *v
 	if (ret < 0)
 		return ret;
 
-	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G_EXT, ANA_SPD_EXT_REG12,
+	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G_EXT, ANA_RATE_EXT_REG12,
 				   RTL930X_RX_COEF_SEL,
 				   FIELD_PREP(RTL930X_RX_COEF_SEL, RTL930X_RX_COEF_SEL_VTH));
 	if (ret < 0)
@@ -2587,7 +2551,7 @@ static int rtpcs_930x_sds_rxeq_vth_get(struct rtpcs_serdes *sds, unsigned int *v
 	*vth_p = FIELD_GET(RTL930X_RXEQ_COEF_VTHP, val);
 	*vth_n = FIELD_GET(RTL930X_RXEQ_COEF_VTHN, val);
 
-	val = rtpcs_sds_read(sds, PAGE_ANA_10G, ANA_SPD_REG15);
+	val = rtpcs_sds_read(sds, PAGE_ANA_10G, ANA_RATE_REG15);
 	if (val < 0)
 		return val;
 
@@ -2604,7 +2568,7 @@ static int rtpcs_930x_sds_rxeq_tap_set_adapt(struct rtpcs_serdes *sds, unsigned 
 	if (tap_id > 4)
 		return -EINVAL;
 
-	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG15,
+	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG15,
 				    RTL930X_LOAD_IN_INIT_TAP(tap_id),
 				    enable ? 0 : RTL930X_LOAD_IN_INIT_TAP(tap_id));
 }
@@ -2629,7 +2593,7 @@ static int rtpcs_930x_sds_rxeq_tap_set_value(struct rtpcs_serdes *sds, unsigned 
 			ret = rtpcs_sds_write_bits(sds, PAGE_ANA_10G, 0x09, 11, 6,
 						   abs(tap_even) & GENMASK(4, 0));
 		if (!ret)
-			ret = rtpcs_sds_write_bits(sds, PAGE_ANA_10G_EXT, ANA_SPD_EXT_REG18, 5, 0,
+			ret = rtpcs_sds_write_bits(sds, PAGE_ANA_10G_EXT, ANA_RATE_EXT_REG18, 5, 0,
 						   abs(tap_odd) & GENMASK(4, 0));
 		break;
 	case 2:
@@ -2670,7 +2634,7 @@ static int rtpcs_930x_sds_rxeq_tap_get(struct rtpcs_serdes *sds, unsigned int ta
 	if (ret < 0)
 		return ret;
 
-	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G_EXT, ANA_SPD_EXT_REG12,
+	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G_EXT, ANA_RATE_EXT_REG12,
 				   RTL930X_RX_COEF_SEL,
 				   FIELD_PREP(RTL930X_RX_COEF_SEL,
 					      RTL930X_RX_COEF_SEL_TAP_EVEN(tap_id)));
@@ -2686,7 +2650,7 @@ static int rtpcs_930x_sds_rxeq_tap_get(struct rtpcs_serdes *sds, unsigned int ta
 	dev_dbg(dev, "SerDes %u: tap%d even coefficient = %d\n", sds->id, tap_id, *tap_even);
 
 	if (tap_id > 0) {
-		ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G_EXT, ANA_SPD_EXT_REG12,
+		ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G_EXT, ANA_RATE_EXT_REG12,
 					   RTL930X_RX_COEF_SEL,
 					   FIELD_PREP(RTL930X_RX_COEF_SEL,
 						      RTL930X_RX_COEF_SEL_TAP_ODD(tap_id)));
@@ -2701,7 +2665,7 @@ static int rtpcs_930x_sds_rxeq_tap_get(struct rtpcs_serdes *sds, unsigned int ta
 		dev_dbg(dev, "SerDes %u: tap%u odd coefficient = %d\n", sds->id, tap_id, *tap_odd);
 	}
 
-	val = rtpcs_sds_read(sds, PAGE_ANA_10G, ANA_SPD_REG15);
+	val = rtpcs_sds_read(sds, PAGE_ANA_10G, ANA_RATE_REG15);
 	if (val < 0)
 		return val;
 
@@ -2712,6 +2676,7 @@ static int rtpcs_930x_sds_rxeq_tap_get(struct rtpcs_serdes *sds, unsigned int ta
 
 static void rtpcs_930x_sds_rxcal_init(struct rtpcs_serdes *sds, enum rtpcs_sds_mode hw_mode)
 {
+	bool fiber = sds->attachment == RTPCS_SDS_ATTACH_FIBER;
 	int tap0_init_val = 0x1f; /* initial DFE TAP0 */
 	int vth_min = 0x1;
 
@@ -2733,7 +2698,7 @@ static void rtpcs_930x_sds_rxcal_init(struct rtpcs_serdes *sds, enum rtpcs_sds_m
 	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, 0x04, 7, 6, 0x03);
 
 	/* LEQ (Linear Equalization) */
-	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, ANA_SPD_REG22, 14, 8, 0x00); /* FILTER_OUT */
+	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, ANA_RATE_REG22, 14, 8, 0x00); /* FILTER_OUT */
 
 	/* DFE (Decision Feedback Equalizer) TAPs */
 	rtpcs_930x_sds_rxeq_tap_set_value(sds, 0, tap0_init_val, 0);
@@ -2747,11 +2712,11 @@ static void rtpcs_930x_sds_rxcal_init(struct rtpcs_serdes *sds, enum rtpcs_sds_m
 	rtpcs_sds_write_bits(sds, PAGE_ANA_10G_EXT, 0x0b, 5, 3, vth_min);
 
 	/* load DFE initial value */
-	rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG15,
+	rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG15,
 			     RTL930X_LOAD_IN_INIT_ALL, RTL930X_LOAD_IN_INIT_ALL);
 
 	/* disable LEQ training, enable DFE clock */
-	rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG23,
+	rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG23,
 			     RTL930X_RXEQ_LEQ_HOLD | RTL930X_RXEQ_LEQ_OFFSET, 0);
 	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, 0x0c,  8,  8, 0x00); /* MAXHOLD_EN */
 	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, 0x0b,  4,  4, 0x01); /* dfe_adapt_eqen */
@@ -2763,16 +2728,14 @@ static void rtpcs_930x_sds_rxcal_init(struct rtpcs_serdes *sds, enum rtpcs_sds_m
 
 	/* LEQ and DFE setting */
 
-	/* assume this is equivalent with (PHY_TYPE == SERDES && MEDIA == FIBER_10G) for now */
 	if (hw_mode == RTPCS_SDS_MODE_10GBASER) {
-		rtpcs_sds_write_bits(sds, PAGE_ANA_10G, 0x03, 13, 8, 0x1f);
-		rtpcs_sds_write_bits(sds, PAGE_ANA_10G, 0x00, 13, 13, 0x01);
-		/* FILTER_OUT */
-		rtpcs_sds_write_bits(sds, PAGE_ANA_10G, ANA_SPD_REG22, 14, 8, 0x00);
+		/* Restore the ordinary values when replacing fiber with a DAC. */
+		rtpcs_sds_write_bits(sds, PAGE_ANA_10G, 0x03, 13, 8, fiber ? 0x1f : 0x0a);
+		rtpcs_sds_write_bits(sds, PAGE_ANA_10G, 0x00, 13, 13, fiber);
 	}
 
 	/* REG0_LEQ_DC_GAIN, 0x01 for short DACs */
-	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, ANA_SPD_REG22, 3, 2, 0x02); /* LEQ_DC_GAIN */
+	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, ANA_RATE_REG22, 3, 2, 0x02); /* LEQ_DC_GAIN */
 	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, 0x0f, 6, 0, 0x5f); /* dfe_adapt_en */
 	rtpcs_sds_write_bits(sds, PAGE_ANA_10G_EXT, 0x05, 7, 2, 0x1f); /* dfe_adapt_en2 */
 	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, 0x19, 9, 5, 0x1f); /* leq_min */
@@ -2787,26 +2750,21 @@ static void rtpcs_930x_sds_rxcal_fgcal(struct rtpcs_serdes *sds)
 
 	rtpcs_930x_sds_rx_reset(sds, RTPCS_SDS_MODE_10GBASER);
 
-	/* ForegroundOffsetCal_Manual */
-
 	/* Gray config endis to 1 */
 	rtpcs_sds_write_bits(sds, PAGE_ANA_10G_EXT, 0x02, 2, 2, 0x01);
 
 	/* ForegroundOffsetCal_Manual(auto mode) */
 	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, 0x01, 14, 14, 0x00);
 
-	/* Force Rx-Run = 0 */
-	rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG21, RTL930X_RX_RUN, 0);
+	rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG21, RTL930X_RX_RUN, 0);
 	rtpcs_930x_sds_rx_reset(sds, RTPCS_SDS_MODE_10GBASER);
-
-	/* Foreground Calibration --- */
 
 	for (int run = 0; run < 10; run++) {
 		ret = rtpcs_930x_sds_rxeq_set_debug(sds, RTL930X_RX_DEBUG_SEL_COEF);
 		if (ret < 0)
 			return;
 
-		ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G_EXT, ANA_SPD_EXT_REG12,
+		ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G_EXT, ANA_RATE_EXT_REG12,
 					   RTL930X_RX_COEF_SEL,
 					   FIELD_PREP(RTL930X_RX_COEF_SEL,
 						      RTL930X_RX_COEF_SEL_FGCAL_BIN));
@@ -2824,7 +2782,7 @@ static void rtpcs_930x_sds_rxcal_fgcal(struct rtpcs_serdes *sds)
 		dev_dbg(sds->ctrl->dev, "SerDes %u: fgcal_binary = %d\n",
 			sds->id, fgcal_binary);
 
-		ret = rtpcs_sds_read(sds, PAGE_ANA_10G, ANA_SPD_REG21);
+		ret = rtpcs_sds_read(sds, PAGE_ANA_10G, ANA_RATE_REG21);
 		if (ret < 0)
 			return;
 
@@ -2836,12 +2794,11 @@ static void rtpcs_930x_sds_rxcal_fgcal(struct rtpcs_serdes *sds)
 		}
 
 		offset_range++;
-		rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG21,
+		rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG21,
 				     RTL930X_RXCAL_OFFSET_RANGE,
 				     FIELD_PREP(RTL930X_RXCAL_OFFSET_RANGE, offset_range));
 
-		/* Force Rx-Run = 0 */
-		rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG21, RTL930X_RX_RUN, 0);
+		rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG21, RTL930X_RX_RUN, 0);
 		rtpcs_930x_sds_rx_reset(sds, RTPCS_SDS_MODE_10GBASER);
 	}
 }
@@ -2865,7 +2822,7 @@ static void rtpcs_930x_sds_rxcal_leq_adapt_lock(struct rtpcs_serdes *sds)
 	/* 1.3.1: release LEQ auto-adapt, let it settle from zero */
 	if (!direct_serdes)
 		rtpcs_sds_write_bits(sds, PAGE_ANA_10G, 0xc, 8, 8, 0x0);
-	rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG23, RTL930X_RXEQ_LEQ_HOLD, 0);
+	rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG23, RTL930X_RXEQ_LEQ_HOLD, 0);
 	rtpcs_930x_sds_rxeq_leq_set_adapt(sds, true);
 
 	/* 1.3.2: sample the auto-adapted LEQ value 10 times over ~100ms */
@@ -2905,7 +2862,7 @@ static void rtpcs_930x_sds_rxcal_leq_adapt_lock(struct rtpcs_serdes *sds)
 
 	/* lock LEQ at corrected value for direct SerDes; PHY-attached stays in auto-adapt */
 	if (direct_serdes) {
-		rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG23, RTL930X_RXEQ_LEQ_HOLD,
+		rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG23, RTL930X_RXEQ_LEQ_HOLD,
 				     RTL930X_RXEQ_LEQ_HOLD);
 		rtpcs_930x_sds_rxeq_leq_set_adapt(sds, false);
 		rtpcs_930x_sds_rxeq_leq_set_coef(sds, avg10, 0);
@@ -2920,12 +2877,10 @@ static void rtpcs_930x_sds_rxcal_vth_tap0_adapt_lock(struct rtpcs_serdes *sds)
 	unsigned int vth_p, vth_n;
 	int tap0;
 
-	/* run VTH/TAP auto-adapt */
 	rtpcs_930x_sds_rxeq_vth_set_adapt(sds, true);
 	rtpcs_930x_sds_rxeq_tap_set_adapt(sds, 0, true);
 	msleep(200);
 
-	/* manually set learned VTH */
 	if (rtpcs_930x_sds_rxeq_vth_get(sds, &vth_p, &vth_n) < 0)
 		return;
 	rtpcs_930x_sds_rxeq_vth_set_value(sds, vth_p, vth_n);
@@ -2933,7 +2888,6 @@ static void rtpcs_930x_sds_rxcal_vth_tap0_adapt_lock(struct rtpcs_serdes *sds)
 
 	msleep(100);
 
-	/* manually set learned TAP0 */
 	if (rtpcs_930x_sds_rxeq_tap_get(sds, 0, &tap0, NULL) < 0)
 		return;
 	rtpcs_930x_sds_rxeq_tap_set_value(sds, 0, tap0, 0);
@@ -2942,7 +2896,6 @@ static void rtpcs_930x_sds_rxcal_vth_tap0_adapt_lock(struct rtpcs_serdes *sds)
 
 static void rtpcs_930x_sds_rxeq_dfe_taps_adapt(struct rtpcs_serdes *sds)
 {
-	/* dfeTap1_4Enable true */
 	for (int i = 1; i <= 4; i++)
 		rtpcs_930x_sds_rxeq_tap_set_adapt(sds, i, true);
 
@@ -2959,104 +2912,39 @@ static void rtpcs_930x_sds_rxeq_dfe_disable(struct rtpcs_serdes *sds)
 	usleep_range(10000, 11000);
 }
 
-static int rtpcs_930x_sds_sym_err_reset(struct rtpcs_serdes *sds,
-					enum rtpcs_sds_mode hw_mode)
-{
-	int channel, channels;
-
-	switch (hw_mode) {
-	case RTPCS_SDS_MODE_USXGMII:
-		if (sds->usxgmii_submode != RTPCS_SDS_USXGMII_SM_10GSXGMII) {
-			channels = 1;
-			break;
-		}
-		fallthrough;
-	case RTPCS_SDS_MODE_10GBASER:
-		/* Read twice to clear */
-		rtpcs_sds_read(sds, PAGE_TGR_STD_1, 0x1);
-		rtpcs_sds_read(sds, PAGE_TGR_STD_1, 0x1);
-		return 0;
-
-	case RTPCS_SDS_MODE_XSGMII:
-	case RTPCS_SDS_MODE_QSGMII:
-		channels = 4;
-		break;
-
-	default:
-		channels = 1;
-		break;
-	}
-
-	for (channel = 0; channel < channels; channel++) {
-		if (hw_mode == RTPCS_SDS_MODE_XSGMII) {
-			rtpcs_sds_xsg_write_bits(sds, PAGE_SDS_EXT, 0x18, 2, 0, channel);
-			rtpcs_sds_xsg_write_bits(sds, PAGE_SDS_EXT, 0x3, 15, 8, 0x0);
-			rtpcs_sds_xsg_write_bits(sds, PAGE_SDS_EXT, 0x2, 15, 0, 0x0);
-		} else {
-			rtpcs_sds_write_bits(sds, PAGE_SDS_EXT, 0x18, 2, 0, channel);
-			rtpcs_sds_write_bits(sds, PAGE_SDS_EXT, 0x3, 15, 8, 0x0);
-			rtpcs_sds_write_bits(sds, PAGE_SDS_EXT, 0x2, 15, 0, 0x0);
-		}
-	}
-
-	if (channels > 1) {
-		if (hw_mode == RTPCS_SDS_MODE_XSGMII) {
-			rtpcs_sds_xsg_write_bits(sds, PAGE_SDS_EXT, 0x0, 15, 0, 0x0);
-			rtpcs_sds_xsg_write_bits(sds, PAGE_SDS_EXT, 0x1, 15, 8, 0x0);
-		} else {
-			rtpcs_sds_write_bits(sds, PAGE_SDS_EXT, 0x0, 15, 0, 0x0);
-			rtpcs_sds_write_bits(sds, PAGE_SDS_EXT, 0x1, 15, 8, 0x0);
-		}
-	}
-
-	return 0;
-}
-
-static u32 rtpcs_930x_sds_sym_err_get(struct rtpcs_serdes *sds,
-				      enum rtpcs_sds_mode hw_mode)
-{
-	u32 v = 0;
-
-	if (hw_mode == RTPCS_SDS_MODE_QSGMII || hw_mode == RTPCS_SDS_MODE_XSGMII) {
-		v = rtpcs_sds_read_bits(sds, PAGE_SDS_EXT, 0x1, 15, 8) << 16; /* ALL_SYMBOLERR_CNT_NEW_23_16 */
-		v |= rtpcs_sds_read_bits(sds, PAGE_SDS_EXT, 0x0, 15, 0); /* ALL_SYMBOLERR_CNT_NEW_15_0 */
-	} else if (hw_mode == RTPCS_SDS_MODE_USXGMII &&
-		   sds->usxgmii_submode == RTPCS_SDS_USXGMII_SM_10GQXGMII) {
-		/* no known symbol error count for USXGMII QXGMII */
-	} else if (hw_mode == RTPCS_SDS_MODE_10GBASER || (hw_mode == RTPCS_SDS_MODE_USXGMII &&
-		   sds->usxgmii_submode == RTPCS_SDS_USXGMII_SM_10GSXGMII)) {
-		v = rtpcs_sds_read(sds, PAGE_TGR_STD_1, 0x1);
-		v &= 0xff;
-	} else {
-		rtpcs_sds_write_bits(sds, PAGE_SDS_EXT, 24, 2, 0, 0);
-
-		v = rtpcs_sds_read_bits(sds, PAGE_SDS_EXT, 0x3, 15, 8) << 16; /* MUX_SYMBOLERR_CNT_NEW_23_16 */
-		v |= rtpcs_sds_read_bits(sds, PAGE_SDS_EXT, 0x2, 15, 0); /* MUX_SYMBOLERR_CNT_NEW_15_0 */
-	}
-
-	return v;
-}
-
 static int rtpcs_930x_sds_check_calibration(struct rtpcs_serdes *sds,
 					    enum rtpcs_sds_mode hw_mode)
 {
 	u32 errors1, errors2;
+	int link, ret;
 
-	rtpcs_930x_sds_sym_err_reset(sds, hw_mode);
-	rtpcs_930x_sds_sym_err_reset(sds, hw_mode);
+	rtpcs_93xx_sds_sym_err_clear(sds, hw_mode);
+	rtpcs_93xx_sds_sym_err_clear(sds, hw_mode);
 
-	/* Count errors during 1ms */
-	errors1 = rtpcs_930x_sds_sym_err_get(sds, hw_mode);
+	ret = rtpcs_93xx_sds_sym_err_get(sds, hw_mode);
+	if (ret < 0)
+		return ret;
+	errors1 = ret;
+
 	usleep_range(1000, 2000);
-	errors2 = rtpcs_930x_sds_sym_err_get(sds, hw_mode);
+	ret = rtpcs_93xx_sds_sym_err_get(sds, hw_mode);
+	if (ret < 0)
+		return ret;
+	errors2 = ret;
 
 	dev_dbg(sds->ctrl->dev, "SerDes %u: RX calibration symbol errors %u -> %u\n",
 		sds->id, errors1, errors2);
 
-	if (!rtpcs_930x_sds_rx_link_up(sds)) {
+	link = rtpcs_93xx_sds_rx_link_status(sds);
+	if (link < 0) {
+		dev_err(sds->ctrl->dev, "SerDes %u: RX link-status read failed: %d\n",
+			sds->id, link);
+		return link;
+	}
+	if (!link) {
 		dev_dbg(sds->ctrl->dev, "SerDes %u: RX link down after calibration (mode=%u, attempt=%u/%u)\n",
 			sds->id, hw_mode, sds->rxcal_tries, RTPCS_RXCAL_MAX_TRIES);
-		return 1;
+		return -ENOLINK;
 	}
 
 	switch (hw_mode) {
@@ -3067,14 +2955,14 @@ static int rtpcs_930x_sds_check_calibration(struct rtpcs_serdes *sds,
 			dev_dbg(sds->ctrl->dev, "SerDes %u: XSGMII errors %u -> %u, delta=%u (max %u), saturation=%#x\n",
 				sds->id, errors1, errors2, errors2 - errors1,
 				RTPCS_RXCAL_XSG_MAX_ERR_DELTA, RTPCS_RXCAL_XSG_ERR_SATURATION);
-			return 1;
+			return -EIO;
 		}
 		break;
 	default:
 		if (errors2 > 0) {
 			dev_dbg(sds->ctrl->dev, "SerDes %u: symbol errors %u (expected 0)\n",
 				sds->id, errors2);
-			return 1;
+			return -EIO;
 		}
 		break;
 	}
@@ -3082,60 +2970,11 @@ static int rtpcs_930x_sds_check_calibration(struct rtpcs_serdes *sds,
 	return 0;
 }
 
-static void rtpcs_930x_rx_cali_work_handler(struct work_struct *work)
+static int rtpcs_930x_sds_rx_calibrate(struct rtpcs_serdes *sds)
 {
-	struct rtpcs_serdes *sds, *even_sds;
-	unsigned long lock_start, attempt_start;
-	bool calib_failed, rxcal_ready;
-	int latch_sts, bit, ret;
+	bool latch_sts;
+	int ret;
 
-	sds = container_of(to_delayed_work(work), struct rtpcs_serdes, cali_work);
-
-	lock_start = jiffies;
-	mutex_lock(&sds->ctrl->lock);
-
-	dev_dbg(sds->ctrl->dev,
-		"SerDes %u: RX calibration worker entered, mode=%u pending=%u lock-wait=%u ms\n",
-		sds->id, sds->hw_mode, sds->rxcal_pending,
-		jiffies_to_msecs(jiffies - lock_start));
-
-	if (!sds->rxcal_pending) {
-		dev_dbg(sds->ctrl->dev, "SerDes %u: RX calibration request no longer pending\n",
-			sds->id);
-		goto unlock;
-	}
-
-	/* Select the 10G RX status readback. */
-	even_sds = rtpcs_sds_get_even(sds);
-	bit = (sds == even_sds) ? 0 : 1;
-	ret = rtpcs_sds_write_mask(even_sds, PAGE_WDIG, WDIG_REG02, RTL93XX_DBGO_SEL_0,
-				   RTL930X_DBGO_SEL_0_RX_STATUS);
-	if (ret < 0) {
-		dev_err(sds->ctrl->dev, "SerDes %u: RX calibration status selection failed: %d\n",
-			sds->id, ret);
-		goto terminate;
-	}
-
-	ret = rtpcs_sds_read_bits(even_sds, PAGE_WDIG, WDIG_REG20, bit, bit);
-	if (ret < 0) {
-		dev_err(sds->ctrl->dev, "SerDes %u: RX calibration idle-status read failed: %d\n",
-			sds->id, ret);
-		goto terminate;
-	}
-
-	/* The SDK permits calibration when RX_IDLE is deasserted. */
-	rxcal_ready = !ret;
-	if (!rxcal_ready) {
-		dev_dbg(sds->ctrl->dev, "SerDes %u: RX not ready for calibration, checking again in %u ms\n",
-			sds->id, RTPCS_RXCAL_POLL_MS);
-		schedule_delayed_work(&sds->cali_work, msecs_to_jiffies(RTPCS_RXCAL_POLL_MS));
-		goto unlock;
-	}
-
-	attempt_start = jiffies;
-	sds->rxcal_tries++;
-	dev_dbg(sds->ctrl->dev, "SerDes %u: RX calibration attempt %u/%u\n",
-		sds->id, sds->rxcal_tries, RTPCS_RXCAL_MAX_TRIES);
 	rtpcs_930x_sds_rxcal_init(sds, sds->hw_mode);
 	rtpcs_930x_sds_rxcal_fgcal(sds);
 	rtpcs_930x_sds_rxcal_vth_tap0_adapt_lock(sds);
@@ -3144,15 +2983,15 @@ static void rtpcs_930x_rx_cali_work_handler(struct work_struct *work)
 		rtpcs_930x_sds_rxeq_dfe_taps_adapt(sds);
 		msleep(20);
 
-		latch_sts = rtpcs_sds_read_bits(sds, PAGE_TGR_STD_0, 1, 2, 2);
-		if (latch_sts >= 0) {
+		ret = rtpcs_93xx_sds_10gr_link_status(sds, &latch_sts);
+		if (ret >= 0) {
 			usleep_range(1000, 2000);
-			latch_sts = rtpcs_sds_read_bits(sds, PAGE_TGR_STD_0, 1, 2, 2);
+			ret = rtpcs_93xx_sds_10gr_link_status(sds, &latch_sts);
 		}
-		if (latch_sts < 0) {
-			dev_err(sds->ctrl->dev, "SerDes %u: RX latch read failed: %d\n",
-				sds->id, latch_sts);
-			goto terminate;
+		if (ret < 0) {
+			dev_err(sds->ctrl->dev, "SerDes %u: RX link-status read failed: %d\n",
+				sds->id, ret);
+			return ret;
 		}
 		if (latch_sts) {
 			dev_dbg(sds->ctrl->dev, "SerDes %u: RX calibration repeating VTH/TAP0 adaptation\n",
@@ -3164,37 +3003,7 @@ static void rtpcs_930x_rx_cali_work_handler(struct work_struct *work)
 	}
 
 	msleep(50);
-	calib_failed = rtpcs_930x_sds_check_calibration(sds, sds->hw_mode);
-	dev_dbg(sds->ctrl->dev, "SerDes %u: RX calibration attempt %u/%u %s after %u ms\n",
-		sds->id, sds->rxcal_tries, RTPCS_RXCAL_MAX_TRIES,
-		calib_failed ? "failed" : "passed",
-		jiffies_to_msecs(jiffies - attempt_start));
-	if (calib_failed) {
-		if (sds->rxcal_tries < RTPCS_RXCAL_MAX_TRIES) {
-			dev_dbg(sds->ctrl->dev, "SerDes %u: retrying RX calibration in %u ms\n",
-				sds->id, RTPCS_RXCAL_RETRY_MS);
-			schedule_delayed_work(&sds->cali_work,
-					      msecs_to_jiffies(RTPCS_RXCAL_RETRY_MS));
-			goto unlock;
-		}
-		dev_warn(sds->ctrl->dev, "SerDes %u: RX calibration ultimately failed\n", sds->id);
-	}
-
-terminate:
-	sds->rxcal_pending = false;
-unlock:
-	mutex_unlock(&sds->ctrl->lock);
-}
-
-static void rtpcs_sds_cancel_rxcal_work(void *data)
-{
-	struct rtpcs_serdes *sds = data;
-
-	scoped_guard(mutex, &sds->ctrl->lock) {
-		sds->rxcal_pending = false;
-	}
-
-	cancel_delayed_work_sync(&sds->cali_work);
+	return rtpcs_930x_sds_check_calibration(sds, sds->hw_mode);
 }
 
 static int rtpcs_930x_sds_config_polarity(struct rtpcs_serdes *sds, unsigned int tx_pol,
@@ -3445,12 +3254,7 @@ static int rtpcs_930x_sds_config_attachment(struct rtpcs_serdes *sds,
 		tx_cfg = &rtpcs_930x_sds_tx_config_2g5;
 		break;
 	case RTPCS_SDS_PLL_SPD_10000:
-		/*
-		 * PHY-attached links equalize on the PHY's own far-end
-		 * receiver, less amp drive needed. Real DAC-vs-fiber
-		 * detection doesn't exist yet, so both of those share
-		 * the same config for now.
-		 */
+		/* PHY-attached links need less drive than direct module connections. */
 		tx_cfg = (attachment == RTPCS_SDS_ATTACH_PHY) ? &rtpcs_930x_sds_tx_config_phy
 							      : &rtpcs_930x_sds_tx_config_10g;
 		break;
@@ -3463,18 +3267,19 @@ static int rtpcs_930x_sds_config_attachment(struct rtpcs_serdes *sds,
 
 static int rtpcs_930x_sds_post_config(struct rtpcs_serdes *sds, enum rtpcs_sds_mode hw_mode)
 {
+	if (sds->attachment == RTPCS_SDS_ATTACH_NONE)
+		return 0;
 	if (hw_mode != RTPCS_SDS_MODE_10GBASER &&
 	    hw_mode != RTPCS_SDS_MODE_XSGMII &&
 	    hw_mode != RTPCS_SDS_MODE_USXGMII)
 		return 0;
 
+	WRITE_ONCE(sds->rx_phase, RTPCS_RX_PHASE_CALIBRATION);
 	rtpcs_930x_sds_rxcal_init(sds, hw_mode);
 
 	dev_dbg(sds->ctrl->dev, "SerDes %u: arming RX calibration for mode %u\n",
 		sds->id, hw_mode);
-	sds->rxcal_tries = 0;
-	sds->rxcal_pending = true;
-	mod_delayed_work(system_wq, &sds->cali_work, msecs_to_jiffies(1000));
+	rtpcs_93xx_sds_arm_rxcal(sds, RTPCS_930X_RXCAL_START_MS);
 	return 0;
 }
 
@@ -3493,25 +3298,44 @@ static int rtpcs_930x_sds_probe(struct rtpcs_serdes *sds)
 
 	rtpcs_93xx_sds_fill_caps(sds);
 
-	sds->swcore_regs.mac_mode = devm_regmap_field_alloc(dev, map,
-							    rtpcs_930x_mac_mode_fields[id]);
-	if (IS_ERR(sds->swcore_regs.mac_mode))
-		return PTR_ERR(sds->swcore_regs.mac_mode);
+	sds->swcore_regs.mode = devm_regmap_field_alloc(dev, map,
+							rtpcs_930x_swcore_mode_fields[id]);
+	if (IS_ERR(sds->swcore_regs.mode))
+		return PTR_ERR(sds->swcore_regs.mode);
 
 	/* submode only for 10G SerDes (id 2-9) */
 	if (sds->type == RTPCS_SDS_TYPE_10G) {
-		sds->swcore_regs.usxgmii_submode = devm_regmap_field_alloc(dev, map,
-							rtpcs_930x_usxgmii_submode_fields[id - 2]);
+		sds->swcore_regs.usxgmii_submode =
+			devm_regmap_field_alloc(dev, map,
+						rtpcs_930x_usxgmii_submode_fields[id - 2]);
 		if (IS_ERR(sds->swcore_regs.usxgmii_submode))
 			return PTR_ERR(sds->swcore_regs.usxgmii_submode);
 	}
 
-	INIT_DELAYED_WORK(&sds->cali_work, rtpcs_930x_rx_cali_work_handler);
+	INIT_DELAYED_WORK(&sds->cali_work, rtpcs_93xx_rx_cali_work_handler);
+	INIT_DELAYED_WORK(&sds->linkmon_work, rtpcs_sds_linkmon_work_handler);
 
-	return devm_add_action_or_reset(dev, rtpcs_sds_cancel_rxcal_work, sds);
+	return devm_add_action_or_reset(dev, rtpcs_sds_cancel_rx_work, sds);
 }
 
 /* RTL931X */
+
+static int rtpcs_931x_sds_get_xsgmii_link(struct rtpcs_serdes *sds)
+{
+	enum rtpcs_page page;
+	int val;
+
+	for (int i = 0; i < 2; i++) {
+		page = i ? DIGI_2(PAGE_SDS_EXT) : DIGI_1(PAGE_SDS_EXT);
+		val = rtpcs_sds_read(sds, page, SDS_EXT_REG29);
+		if (val < 0)
+			return val;
+		if ((val & RTL93XX_XSG_LINK_STS) != RTL93XX_XSG_LINK_STS)
+			return 0;
+	}
+
+	return 1;
+}
 
 /*
  * The SerDes MDIO driver maps page regions to different background SerDes.
@@ -3522,86 +3346,19 @@ static int rtpcs_930x_sds_probe(struct rtpcs_serdes *sds)
  * An XSG write operates on digital SDS 1 and digital SDS 2. Map that to the
  * page ranges accordingly.
  */
-static int rtpcs_931x_sds_op_xsg_write(struct rtpcs_serdes *sds, enum rtpcs_page page, int regnum,
-				       int bithigh, int bitlow, u16 value)
+static int rtpcs_931x_sds_op_xsg_write_mask(struct rtpcs_serdes *sds, enum rtpcs_page page,
+					    int regnum, u16 mask, u16 value)
 {
 	int ret;
 
-	ret = __rtpcs_sds_write_raw(sds->ctrl, sds->id, DIGI_1(page), regnum, bithigh, bitlow,
-				    value);
+	ret = __rtpcs_sds_write_mask(sds->ctrl, sds->id, DIGI_1(page), regnum, mask, value);
 	if (ret)
 		return ret;
 
-	return __rtpcs_sds_write_raw(sds->ctrl, sds->id, DIGI_2(page), regnum, bithigh, bitlow,
-				     value);
+	return __rtpcs_sds_write_mask(sds->ctrl, sds->id, DIGI_2(page), regnum, mask, value);
 }
 
-static int rtpcs_931x_sds_fiber_get_symerr(struct rtpcs_serdes *sds,
-					   enum rtpcs_sds_mode hw_mode)
-{
-	int symerr, val, val2;
-
-	switch (hw_mode) {
-	case RTPCS_SDS_MODE_10GBASER:
-		symerr = rtpcs_sds_read_bits(sds, PAGE_TGR_STD_1, 0x1, 7, 0);
-		break;
-	case RTPCS_SDS_MODE_100BASEX:
-	case RTPCS_SDS_MODE_1000BASEX:
-		rtpcs_sds_write_bits(sds, DIGI_1(PAGE_SDS_EXT), 0x18, 2, 0, 0x0);
-
-		val = rtpcs_sds_read_bits(sds, DIGI_1(PAGE_SDS_EXT), 0x3, 15, 8);
-		val2 = rtpcs_sds_read_bits(sds, DIGI_1(PAGE_SDS_EXT), 0x2, 15, 0);
-		symerr = (val << 16) | val2;
-		break;
-	default:
-		symerr = -EINVAL;
-	}
-
-	return symerr;
-}
-
-static void rtpcs_931x_sds_clear_symerr(struct rtpcs_serdes *sds,
-					enum rtpcs_sds_mode hw_mode)
-{
-	switch (hw_mode) {
-	case RTPCS_SDS_MODE_SGMII:
-	case RTPCS_SDS_MODE_XSGMII:
-		for (int i = 0; i < 4; ++i) {
-			rtpcs_sds_xsg_write_bits(sds, PAGE_SDS_EXT, 0x18, 2, 0, i);
-			rtpcs_sds_xsg_write_bits(sds, PAGE_SDS_EXT, 0x3, 15, 8, 0x0);
-			rtpcs_sds_xsg_write(sds, PAGE_SDS_EXT, 0x2, 0x0);
-		}
-
-		rtpcs_sds_xsg_write(sds, PAGE_SDS_EXT, 0x0, 0x0);
-		rtpcs_sds_xsg_write_bits(sds, PAGE_SDS_EXT, 0x1, 15, 8, 0x0);
-		break;
-	case RTPCS_SDS_MODE_100BASEX:
-	case RTPCS_SDS_MODE_1000BASEX:
-		rtpcs_sds_write_bits(sds, DIGI_1(PAGE_SDS_EXT), 0x18, 2, 0, 0x0);
-		rtpcs_sds_write_bits(sds, DIGI_1(PAGE_SDS_EXT), 0x3, 15, 8, 0x0);
-		rtpcs_sds_write_bits(sds, DIGI_1(PAGE_SDS_EXT), 0x2, 15, 0, 0x0);
-		break;
-	case RTPCS_SDS_MODE_10GBASER:
-		/* to be verified: clear on read? */
-		rtpcs_sds_read_bits(sds, PAGE_TGR_STD_1, 0x1, 7, 0);
-		break;
-	case RTPCS_SDS_MODE_OFF:
-	default:
-		break;
-	}
-}
-
-/*
- * rtpcs_931x_sds_rxeq_set_debug() - Route a coefficient's debug readback.
- *
- * Vendor SDK: _phy_rtl9310_dbg_set(). Selects which lane of the even/odd
- * pair feeds the shared WDIG debug readback register, then selects
- * dbg_sel within that lane. Must run before reading any rxeq_*_get().
- *
- * Note: This needs to be locked to avoid adjacent SerDes interfering with
- * 	 those settings and produce inconsistent results. Currently, this is
- * 	 achieved by the global PCS lock.
- */
+/* Hold the controller mutex across shared debug selection and readback. */
 static int rtpcs_931x_sds_rxeq_set_debug(struct rtpcs_serdes *sds, unsigned int dbg_sel)
 {
 	struct rtpcs_serdes *even_sds = rtpcs_sds_get_even(sds);
@@ -3617,21 +3374,21 @@ static int rtpcs_931x_sds_rxeq_set_debug(struct rtpcs_serdes *sds, unsigned int 
 	if (ret < 0)
 		return ret;
 
-	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG21,
+	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG21,
 				    RTL931X_RX_DEBUG_SEL,
 				    FIELD_PREP(RTL931X_RX_DEBUG_SEL, dbg_sel));
 }
 
 static int rtpcs_931x_sds_rxeq_leq_set_adapt(struct rtpcs_serdes *sds, bool enable)
 {
-	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG13,
+	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG13,
 				    RTL931X_RXEQ_LEQ_MANUAL_EN,
 				    enable ? 0 : RTL931X_RXEQ_LEQ_MANUAL_EN);
 }
 
 static int rtpcs_931x_sds_rxeq_leq_set_coef(struct rtpcs_serdes *sds, unsigned int gain)
 {
-	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG13,
+	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG13,
 				    RTL931X_RXEQ_LEQ_INIT,
 				    FIELD_PREP(RTL931X_RXEQ_LEQ_INIT, gain));
 }
@@ -3643,12 +3400,56 @@ static int rtpcs_931x_sds_rxeq_leq_get_coef(struct rtpcs_serdes *sds)
 	ret = rtpcs_931x_sds_rxeq_set_debug(sds, RTL931X_RX_DEBUG_SEL_LEQ);
 	if (ret < 0)
 		return ret;
+	usleep_range(1000, 2000);
 
 	gray = rtpcs_sds_read(sds, PAGE_WDIG, WDIG_REG20);
 	if (gray < 0)
 		return gray;
 
 	return rtpcs_gray_to_binary(FIELD_GET(RTL93XX_RXEQ_COEF_LEQ_GRAY, gray));
+}
+
+static int rtpcs_931x_sds_rxeq_tap_get(struct rtpcs_serdes *sds, unsigned int tap_id,
+				       int *tap_even, int *tap_odd)
+{
+	int ret, val;
+	u16 sel;
+
+	if (tap_id > 4)
+		return -EINVAL;
+
+	ret = rtpcs_931x_sds_rxeq_set_debug(sds, RTL931X_RX_DEBUG_SEL_COEF);
+	if (ret < 0)
+		return ret;
+
+	sel = FIELD_PREP(RTL931X_RX_COEF_SEL, RTL931X_RX_COEF_SEL_TAP_EVEN(tap_id));
+	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG20, RTL931X_RX_COEF_SEL, sel);
+	if (ret < 0)
+		return ret;
+	usleep_range(1000, 2000);
+
+	val = rtpcs_sds_read(sds, PAGE_WDIG, WDIG_REG20);
+	if (val < 0)
+		return val;
+
+	*tap_even = rtpcs_sign_mag_decode(FIELD_GET(RTL93XX_RXEQ_COEF_TAPX, val), 5);
+
+	if (tap_id > 0) {
+		sel = FIELD_PREP(RTL931X_RX_COEF_SEL, RTL931X_RX_COEF_SEL_TAP_ODD(tap_id));
+		ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG20,
+					   RTL931X_RX_COEF_SEL, sel);
+		if (ret < 0)
+			return ret;
+		usleep_range(1000, 2000);
+
+		val = rtpcs_sds_read(sds, PAGE_WDIG, WDIG_REG20);
+		if (val < 0)
+			return val;
+
+		*tap_odd = rtpcs_sign_mag_decode(FIELD_GET(RTL93XX_RXEQ_COEF_TAPX, val), 5);
+	}
+
+	return 0;
 }
 
 static int rtpcs_931x_sds_rxeq_tap_set_value(struct rtpcs_serdes *sds, unsigned int tap_id,
@@ -3661,25 +3462,25 @@ static int rtpcs_931x_sds_rxeq_tap_set_value(struct rtpcs_serdes *sds, unsigned 
 	even_val = FIELD_PREP(RTL931X_TAPX_INIT_EVEN, rtpcs_sign_mag_encode(tap_even, 5));
 
 	if (tap_id == 0)
-		return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG28,
+		return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG28,
 					    RTL931X_TAPX_INIT_EVEN, even_val);
 
 	switch (tap_id) {
 	case 1:
 		page = PAGE_ANA_10G;
-		reg = ANA_SPD_REG29;
+		reg = ANA_RATE_REG29;
 		break;
 	case 2:
 		page = PAGE_ANA_10G;
-		reg = ANA_SPD_REG31;
+		reg = ANA_RATE_REG31;
 		break;
 	case 3:
 		page = PAGE_ANA_10G_EXT;
-		reg = ANA_SPD_EXT_REG00;
+		reg = ANA_RATE_EXT_REG00;
 		break;
 	case 4:
 		page = PAGE_ANA_10G_EXT;
-		reg = ANA_SPD_EXT_REG01;
+		reg = ANA_RATE_EXT_REG01;
 		break;
 	default:
 		return -EINVAL;
@@ -3698,7 +3499,7 @@ static int rtpcs_931x_sds_rxeq_tap_set_adapt(struct rtpcs_serdes *sds, unsigned 
 	if (tap_id > 4)
 		return -EINVAL;
 
-	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG15,
+	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG15,
 				    RTL931X_LOAD_IN_INIT_TAP(tap_id),
 				    enable ? 0 : RTL931X_LOAD_IN_INIT_TAP(tap_id));
 }
@@ -3710,13 +3511,13 @@ static int rtpcs_931x_sds_rxeq_vth_set_value(struct rtpcs_serdes *sds, unsigned 
 
 	val = FIELD_PREP(RTL931X_VTHP_INIT, vth_p) | FIELD_PREP(RTL931X_VTHN_INIT, vth_n);
 
-	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G_EXT, ANA_SPD_EXT_REG18,
+	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G_EXT, ANA_RATE_EXT_REG18,
 				    RTL931X_VTHP_INIT | RTL931X_VTHN_INIT, val);
 }
 
 static int rtpcs_931x_sds_rxeq_vth_set_adapt(struct rtpcs_serdes *sds, bool enable)
 {
-	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG15, RTL931X_LOAD_IN_INIT_VTH,
+	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG15, RTL931X_LOAD_IN_INIT_VTH,
 				    enable ? 0 : RTL931X_LOAD_IN_INIT_VTH);
 }
 
@@ -3729,7 +3530,7 @@ static int rtpcs_931x_sds_rxeq_vth_get(struct rtpcs_serdes *sds, unsigned int *v
 	if (ret < 0)
 		return ret;
 
-	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG20, RTL931X_RX_COEF_SEL,
+	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG20, RTL931X_RX_COEF_SEL,
 				   FIELD_PREP(RTL931X_RX_COEF_SEL, RTL931X_RX_COEF_SEL_VTH));
 	if (ret < 0)
 		return ret;
@@ -3744,33 +3545,19 @@ static int rtpcs_931x_sds_rxeq_vth_get(struct rtpcs_serdes *sds, unsigned int *v
 	return 0;
 }
 
-/**
- * rtpcs_931x_sds_reset_leq_dfe() - Reset LEQ + DFE to a baseline.
- *
- * @sds: Reference to SerDes instance
- *
- * Reset both LEQ and DFE in the RX path to baseline configuration. I.e.
- * sets LEQ and DFE to manual mode and sets certain values (mostly 0) for
- * LEQ and DFE coefficients/parameters.
- *
- * LEQ and DFE can run in two modes:
- * * manual: specific values are set and used
- * * auto: both adapt their parameters automatically
- *
- */
-static int rtpcs_931x_sds_reset_leq_dfe(struct rtpcs_serdes *sds)
+/* Restore the default calibration selection and manual LEQ/DFE baseline. */
+static int rtpcs_931x_sds_rxcal_init(struct rtpcs_serdes *sds)
 {
+	rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG14,
+			     RTL931X_RXCAL_SEL, RTL931X_RXCAL_SEL_DEFAULT);
+
 	rtpcs_931x_sds_rxeq_leq_set_adapt(sds, false);
 	rtpcs_931x_sds_rxeq_leq_set_coef(sds, 0);
 	/* bits [1:0] are undocumented but part of the known-good reset value */
-	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, ANA_SPD_REG13, 1, 0, 0x0);
+	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, ANA_RATE_REG13, 1, 0, 0x0);
 
-	/*
-	 * Force manual mode before writing values - not after like the vendor
-	 * SDK does - to prevent the adapt engine from overwriting '0' in the
-	 * short timeframe.
-	 */
-	rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG15,
+	/* Force manual mode before loading coefficients so adaptation cannot overwrite them. */
+	rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG15,
 			     RTL931X_LOAD_IN_INIT_ALL, RTL931X_LOAD_IN_INIT_ALL);
 
 	rtpcs_931x_sds_rxeq_tap_set_value(sds, 0, 0x1e, 0);
@@ -3781,48 +3568,30 @@ static int rtpcs_931x_sds_reset_leq_dfe(struct rtpcs_serdes *sds)
 
 	rtpcs_931x_sds_rxeq_vth_set_value(sds, 0xa, 0xa);
 	/* bits [15:12] and [3:0] are undocumented but part of the known-good reset value */
-	rtpcs_sds_write_bits(sds, PAGE_ANA_10G_EXT, ANA_SPD_EXT_REG18, 15, 12, 0x0);
-	rtpcs_sds_write_bits(sds, PAGE_ANA_10G_EXT, ANA_SPD_EXT_REG18, 3, 0, 0xa);
+	rtpcs_sds_write_bits(sds, PAGE_ANA_10G_EXT, ANA_RATE_EXT_REG18, 15, 12, 0x0);
+	rtpcs_sds_write_bits(sds, PAGE_ANA_10G_EXT, ANA_RATE_EXT_REG18, 3, 0, 0xa);
 
 	return 0;
 }
 
-/*
- * Disable DFE auto-adapt on the companion 5G analog block before
- * calibrating this lane's 10G LEQ/DFE. Used by the vendor SDK's
- * PHY-attached and PCB-adapt calibration paths.
- */
-static int rtpcs_931x_sds_rxeq_dfe_disable_5g(struct rtpcs_serdes *sds)
+static int rtpcs_931x_sds_set_clock_enabled(struct rtpcs_serdes *sds, bool enabled)
 {
-	return rtpcs_sds_write_mask(sds, PAGE_ANA_5G0, ANA_SPD_REG15,
-				    RTL931X_LOAD_IN_INIT_ALL, RTL931X_LOAD_IN_INIT_ALL);
-}
-
-static int rtpcs_931x_sds_power(struct rtpcs_serdes *sds, bool power_on)
-{
-	u32 en_val = power_on ? 0 : BIT(sds->id);
+	u32 en_val = enabled ? 0 : RTPCS_931X_GATED_SDS_CLK(sds->id);
 
 	return regmap_write_bits(sds->ctrl->map,
 				 RTPCS_931X_PS_SERDES_OFF_MODE_CTRL_ADDR,
-				 BIT(sds->id), en_val);
+				 RTPCS_931X_GATED_SDS_CLK(sds->id), en_val);
 }
 
-/*
- * Set the SerDes mode in the SerDes IP block's registers, after clearing
- * the symbol error counter and forcing the MAC mode off.
- */
-static int rtpcs_931x_sds_apply_ip_mode(struct rtpcs_serdes *sds,
-					enum rtpcs_sds_mode hw_mode)
+static int rtpcs_931x_sds_set_power_down(struct rtpcs_serdes *sds, bool down)
 {
 	int ret;
 
-	/* clear symbol error count before changing mode */
-	rtpcs_931x_sds_clear_symerr(sds, hw_mode);
-	ret = rtpcs_93xx_sds_set_mac_mode(sds, RTPCS_SDS_MODE_OFF);
+	ret = rtpcs_93xx_sds_set_analog_power_down(sds, down);
 	if (ret)
 		return ret;
 
-	return rtpcs_93xx_sds_set_ip_mode(sds, hw_mode);
+	return rtpcs_931x_sds_set_clock_enabled(sds, !down);
 }
 
 static int rtpcs_931x_sds_set_mode(struct rtpcs_serdes *sds,
@@ -3831,10 +3600,25 @@ static int rtpcs_931x_sds_set_mode(struct rtpcs_serdes *sds,
 {
 	int ret;
 
-	if (hw_mode == RTPCS_SDS_MODE_XSGMII)
-		return rtpcs_93xx_sds_set_mac_driven_mode(sds, hw_mode, submode);
+	if (hw_mode == RTPCS_SDS_MODE_OFF || hw_mode == RTPCS_SDS_MODE_XSGMII)
+		return rtpcs_93xx_sds_set_swcore_mode(sds, hw_mode, submode);
 
-	ret = rtpcs_931x_sds_apply_ip_mode(sds, hw_mode);
+	switch (hw_mode) {
+	case RTPCS_SDS_MODE_SGMII:
+	case RTPCS_SDS_MODE_100BASEX:
+	case RTPCS_SDS_MODE_1000BASEX:
+	case RTPCS_SDS_MODE_10GBASER:
+		rtpcs_93xx_sds_sym_err_clear(sds, hw_mode);
+		break;
+	default:
+		break;
+	}
+
+	ret = rtpcs_93xx_sds_set_swcore_mode(sds, RTPCS_SDS_MODE_OFF, RTPCS_SDS_USXGMII_SM_NONE);
+	if (ret)
+		return ret;
+
+	ret = rtpcs_93xx_sds_set_mode_override(sds, hw_mode);
 	if (ret)
 		return ret;
 
@@ -3845,9 +3629,7 @@ static int rtpcs_931x_sds_deactivate(struct rtpcs_serdes *sds)
 {
 	int ret;
 
-	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_MISC, ANA_MISC_REG00,
-				   RTL93XX_FRC_PDOWN | RTL93XX_FRC_RX_EN,
-				   RTL93XX_FRC_PDOWN_FORCE_DOWN | RTL93XX_FRC_RX_EN_FORCE_OFF);
+	ret = rtpcs_93xx_sds_set_analog_power_down(sds, true);
 	if (ret)
 		return ret;
 
@@ -3856,7 +3638,7 @@ static int rtpcs_931x_sds_deactivate(struct rtpcs_serdes *sds)
 	if (ret)
 		return ret;
 
-	ret = rtpcs_931x_sds_power(sds, false);
+	ret = rtpcs_931x_sds_set_clock_enabled(sds, false);
 	if (ret)
 		return ret;
 
@@ -3875,13 +3657,11 @@ static int rtpcs_931x_sds_activate(struct rtpcs_serdes *sds)
 			return ret;
 	}
 
-	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_MISC, ANA_MISC_REG00,
-				   RTL93XX_FRC_PDOWN | RTL93XX_FRC_RX_EN,
-				   RTL93XX_FRC_PDOWN_UNFORCED | RTL93XX_FRC_RX_EN_FORCE_ON);
+	ret = rtpcs_93xx_sds_set_analog_power_down(sds, false);
 	if (ret)
 		return ret;
 
-	return rtpcs_931x_sds_power(sds, true);
+	return rtpcs_931x_sds_set_clock_enabled(sds, true);
 }
 
 static void rtpcs_931x_sds_10g_ana_pre(struct rtpcs_serdes *sds)
@@ -3921,15 +3701,15 @@ static void rtpcs_931x_sds_rx_reset(struct rtpcs_serdes *sds)
  * equalization, so this only resets LEQ and releases it back into
  * auto-adapt. No TAP/VTH involvement.
  */
-static void rtpcs_931x_sds_rxcal_leq_adapt(struct rtpcs_serdes *sds)
+static int rtpcs_931x_sds_rxcal_leq_adapt(struct rtpcs_serdes *sds)
 {
-	dev_dbg(sds->ctrl->dev, "SerDes %u PHY-attached RX calibration...\n", sds->id);
-
 	rtpcs_931x_sds_rxeq_leq_set_coef(sds, 0);
-	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, ANA_SPD_REG13, 1, 0, 0x0);   /* undocumented */
-	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, ANA_SPD_REG13, 13, 13, 0x0); /* undocumented */
+	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, ANA_RATE_REG13, 1, 0, 0x0);   /* undocumented */
+	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, ANA_RATE_REG13, 13, 13, 0x0); /* undocumented */
 
-	rtpcs_931x_sds_rxeq_dfe_disable_5g(sds);
+	/* Disable DFE auto-adaptation on the 5G analog block. */
+	rtpcs_sds_write_mask(sds, PAGE_ANA_5G0, ANA_RATE_REG15,
+			     RTL931X_LOAD_IN_INIT_ALL, RTL931X_LOAD_IN_INIT_ALL);
 
 	rtpcs_931x_sds_rxeq_leq_set_adapt(sds, false);
 	rtpcs_931x_sds_rx_reset(sds);
@@ -3938,6 +3718,8 @@ static void rtpcs_931x_sds_rxcal_leq_adapt(struct rtpcs_serdes *sds)
 
 	dev_dbg(sds->ctrl->dev, "SerDes %u LEQ = %#x\n", sds->id,
 		rtpcs_931x_sds_rxeq_leq_get_coef(sds));
+
+	return 0;
 }
 
 /*
@@ -3955,18 +3737,14 @@ static void rtpcs_931x_sds_rxcal_leq_adapt(struct rtpcs_serdes *sds)
  * and tolerate a small nonzero symbol-error count rather than requiring
  * exactly 0.
  */
-static void rtpcs_931x_sds_rxcal_fiber_adapt(struct rtpcs_serdes *sds)
+static int rtpcs_931x_sds_rxcal_fiber_adapt(struct rtpcs_serdes *sds)
 {
 	unsigned int vth_p = 0, vth_n = 0, sum_p = 0, sum_n = 0;
+	int i, link = 0, samples = 0, symerr = -1;
 	struct device *dev = sds->ctrl->dev;
-	int i, samples = 0, symerr = -1;
-	bool link_up = false;
 
-	dev_dbg(dev, "SerDes %u fiber RX calibration...\n", sds->id);
 	/* per-port calibration offset in the SDK, kept 0 here */
 	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, 0xc, 14, 10, 0x0);
-
-	rtpcs_931x_sds_reset_leq_dfe(sds);
 
 	/* let VTH + TAP0 auto-adapt run and settle before sampling/forcing values */
 	rtpcs_931x_sds_rxeq_tap_set_adapt(sds, 0, true);
@@ -4008,31 +3786,139 @@ static void rtpcs_931x_sds_rxcal_fiber_adapt(struct rtpcs_serdes *sds)
 		rtpcs_931x_sds_rxeq_tap_set_adapt(sds, i, true);
 
 	for (i = 0; i < 8; i++) {
-		rtpcs_931x_sds_clear_symerr(sds, RTPCS_SDS_MODE_10GBASER);
+		rtpcs_93xx_sds_sym_err_clear(sds, RTPCS_SDS_MODE_10GBASER);
 		msleep(300);
-		symerr = rtpcs_931x_sds_fiber_get_symerr(sds, RTPCS_SDS_MODE_10GBASER);
-		link_up = rtpcs_93xx_sds_10gr_link_up(sds);
-		dev_dbg(dev, "SerDes %u symErr check %d: linkUp=%d symErr=0x%x\n", sds->id,
-			i + 1, link_up, symerr);
+		symerr = rtpcs_93xx_sds_sym_err_get(sds, RTPCS_SDS_MODE_10GBASER);
+		if (symerr < 0) {
+			dev_err(dev, "SerDes %u: RX calibration symbol-error read failed: %d\n",
+				sds->id, symerr);
+			return symerr;
+		}
+		link = rtpcs_93xx_sds_10gr_link_status(sds, NULL);
+		if (link < 0) {
+			dev_err(dev, "SerDes %u: RX calibration link-status read failed: %d\n",
+				sds->id, link);
+			return link;
+		}
 
 		/*
 		 * symErr also reads 0 with no signal at all, not just a clean
-		 * link - don't trust it without link_up confirming there's
+		 * link - don't trust it without link confirming there's
 		 * actually something being decoded.
 		 */
-		if (link_up && symerr >= 0 && symerr <= 5) {
-			dev_dbg(dev, "SerDes %u fiber RX calibration OK (check %d)\n",
-				sds->id, i + 1);
-			return;
+		if (link && symerr <= 5) {
+			dev_dbg(dev, "SerDes %u fiber RX calibration OK (check %d, symErr=0x%x)\n",
+				sds->id, i + 1, symerr);
+			return 0;
 		}
 	}
 
-	if (link_up)
-		dev_dbg(dev, "SerDes %u fiber RX calibration: symErr still 0x%x after %d checks, link up anyway\n",
-			sds->id, symerr, i);
-	else
-		dev_warn(dev, "SerDes %u fiber RX calibration failed after %d symErr checks\n",
-			 sds->id, i);
+	dev_warn(dev, "SerDes %u fiber RX calibration failed after %d checks: linkUp=%d symErr=0x%x\n",
+		 sds->id, i, link, symerr);
+	return link ? -EIO : -ENOLINK;
+}
+
+/*
+ * rtpcs_931x_sds_rxcal_dac_adapt() - RX calibration for 10G DAC.
+ *
+ * LEQ and DFE TAP1-4 remain adaptive, while VTH is selected using the
+ * adapted TAP0 value and TAP0 is finally forced to 31. Run the sweep
+ * before requiring link, so a cable needing VTH/TAP0 training can acquire
+ * it. Only a stable, clean receive interval qualifies; the worker restores
+ * the baseline on failure.
+ */
+static int rtpcs_931x_sds_rxcal_dac_adapt(struct rtpcs_serdes *sds)
+{
+	int i, leq = 0, link = 0, ret, symerr = -1, tap0, vth = 0xa;
+	struct device *dev = sds->ctrl->dev;
+	bool latch_sts = false;
+
+	dev_dbg(dev, "SerDes %u DAC RX calibration...\n", sds->id);
+
+	/* Undocumented setting applied before releasing LEQ adaptation. */
+	ret = rtpcs_sds_write_bits(sds, PAGE_ANA_10G, ANA_RATE_REG13, 13, 13, 0x0);
+	if (ret < 0)
+		return ret;
+
+	rtpcs_931x_sds_rx_reset(sds);
+
+	ret = rtpcs_931x_sds_rxeq_leq_set_adapt(sds, true);
+	if (ret < 0)
+		return ret;
+	msleep(200);
+
+	for (i = 5; i <= 10; i++) {
+		ret = rtpcs_931x_sds_rxeq_vth_set_value(sds, i, i);
+		if (ret < 0)
+			return ret;
+
+		ret = rtpcs_931x_sds_rxeq_tap_set_adapt(sds, 0, true);
+		if (ret < 0)
+			return ret;
+
+		/* Allow TAP0 adaptation to settle before readback. */
+		usleep_range(5000, 6000);
+		ret = rtpcs_931x_sds_rxeq_tap_get(sds, 0, &tap0, NULL);
+		if (ret < 0)
+			return ret;
+
+		vth = i;
+		dev_dbg(dev, "SerDes %u DAC VTH = %#x, TAP0 = %d\n", sds->id, vth, tap0);
+		if (tap0 >= 15 && tap0 <= 31)
+			break;
+	}
+
+	ret = rtpcs_931x_sds_rxeq_tap_set_value(sds, 0, 31, 0);
+	if (ret < 0)
+		return ret;
+	ret = rtpcs_931x_sds_rxeq_tap_set_adapt(sds, 0, false);
+	if (ret < 0)
+		return ret;
+
+	rtpcs_931x_sds_rx_reset(sds);
+
+	/* Keep DFE TAP1-4 adapting continuously. */
+	for (i = 1; i <= 4; i++) {
+		ret = rtpcs_931x_sds_rxeq_tap_set_adapt(sds, i, true);
+		if (ret < 0)
+			return ret;
+	}
+
+	/* Clear historical latched-low status before the first observation window. */
+	ret = rtpcs_93xx_sds_10gr_link_status(sds, NULL);
+	if (ret < 0)
+		return ret;
+
+	for (i = 0; i < 8; i++) {
+		rtpcs_93xx_sds_sym_err_clear(sds, RTPCS_SDS_MODE_10GBASER);
+		msleep(300);
+		symerr = rtpcs_93xx_sds_sym_err_get(sds, RTPCS_SDS_MODE_10GBASER);
+		if (symerr < 0)
+			return symerr;
+
+		link = rtpcs_93xx_sds_10gr_link_status(sds, &latch_sts);
+		if (link < 0)
+			return link;
+
+		leq = rtpcs_931x_sds_rxeq_leq_get_coef(sds);
+		if (leq < 0)
+			return leq;
+
+		dev_dbg(dev,
+			"SerDes %u DAC check %d: linkUp=%d latch_sts=%d LEQ=%d symErr=0x%x\n",
+			sds->id, i + 1, link, latch_sts, leq, symerr);
+		if (latch_sts && link && leq < 20 && symerr <= 5) {
+			dev_dbg(dev,
+				"SerDes %u DAC RX calibration OK: LEQ=%#x VTH=%#x\n",
+				sds->id, leq, vth);
+			return 0;
+		}
+	}
+
+	dev_dbg(dev,
+		"SerDes %u DAC RX calibration did not pass: linkUp=%d latch_sts=%d LEQ=%d symErr=0x%x\n",
+		sds->id, link, latch_sts, leq, symerr);
+	return link ? -EIO : -ENOLINK;
 }
 
 static int rtpcs_931x_sds_get_pll_select(struct rtpcs_serdes *sds, enum rtpcs_sds_pll_type *pll)
@@ -4043,11 +3929,11 @@ static int rtpcs_931x_sds_get_pll_select(struct rtpcs_serdes *sds, enum rtpcs_sd
 	if (cmu_page < 0)
 		return cmu_page;
 
-	pll_sel = rtpcs_sds_read_bits(sds, cmu_page, 0x7, 15, 15);
+	pll_sel = rtpcs_sds_read(sds, cmu_page, ANA_RATE_REG07);
 	if (pll_sel < 0)
 		return pll_sel;
 
-	*pll = (enum rtpcs_sds_pll_type)pll_sel;
+	*pll = (enum rtpcs_sds_pll_type)FIELD_GET(RTL931X_CMU_SEL, pll_sel);
 	return 0;
 }
 
@@ -4055,30 +3941,32 @@ static int rtpcs_931x_sds_set_pll_select(struct rtpcs_serdes *sds, enum rtpcs_sd
 					 enum rtpcs_sds_pll_type pll)
 {
 	struct rtpcs_serdes *even_sds = rtpcs_sds_get_even(sds);
-	int cmu_page, ret, val;
-	int frc_lc_mode_bit;
+	u16 force_mask, value_mask, val;
+	int cmu_page, ret;
 
 	cmu_page = rtpcs_93xx_sds_get_cmu_page(hw_mode);
 	if (cmu_page < 0)
 		return cmu_page;
 
 	/*
-	 * bits [5:4] (even) / [7:6] (odd) are used by RTL930x as selector. The selector
-	 * for RTL931x SerDes is in the CMU page of each SerDes, depending on the hardware
-	 * mode.
-	 *
-	 * Here, the SDK calls them 'frc_lc_mode' and 'frc_lc_mode_val'. However, they don't
-	 * seem to have any effect and thus their purpose is unknown. So just set them as
-	 * the SDK does.
+	 * Preserve the SDK's shared frc_lc_mode controls; their role on RTL931x
+	 * is unclear. The actual PLL selector is in the per-lane CMU page.
 	 */
-	val = (pll == RTPCS_SDS_PLL_TYPE_LC) ? 0x3 : 0x1;
-	frc_lc_mode_bit = (sds == even_sds) ? 4 : 6;
-	ret = rtpcs_sds_write_bits(even_sds, PAGE_ANA_MISC, 0x12, frc_lc_mode_bit + 1,
-				   frc_lc_mode_bit, val);
+	force_mask = (sds == even_sds) ? RTL93XX_FRC_LC_MODE_EVEN :
+					 RTL93XX_FRC_LC_MODE_ODD;
+	value_mask = (sds == even_sds) ? RTL93XX_FRC_LC_MODE_VAL_EVEN :
+					 RTL93XX_FRC_LC_MODE_VAL_ODD;
+	val = force_mask;
+	if (pll == RTPCS_SDS_PLL_TYPE_LC)
+		val |= value_mask;
+
+	ret = rtpcs_sds_write_mask(even_sds, PAGE_ANA_MISC, ANA_MISC_REG18,
+				   force_mask | value_mask, val);
 	if (ret < 0)
 		return ret;
 
-	return rtpcs_sds_write_bits(sds, cmu_page, 0x7, 15, 15, pll);
+	return rtpcs_sds_write_mask(sds, cmu_page, ANA_RATE_REG07, RTL931X_CMU_SEL,
+				    FIELD_PREP(RTL931X_CMU_SEL, pll));
 }
 
 static int rtpcs_931x_sds_config_polarity(struct rtpcs_serdes *sds, unsigned int tx_pol,
@@ -4090,14 +3978,17 @@ static int rtpcs_931x_sds_config_polarity(struct rtpcs_serdes *sds, unsigned int
 	int ret;
 
 	/* 10gr_*_inv */
-	val = (tx_val << 1) | rx_val;
-	ret = rtpcs_sds_write_bits(sds, PAGE_TGR_PRO_0, 0x2, 14, 13, val);
+	val = FIELD_PREP(RTL93XX_TGR2_CFG_INV_HSO, tx_val) |
+	      FIELD_PREP(RTL93XX_TGR2_CFG_INV_HSI, rx_val);
+	ret = rtpcs_sds_write_mask(sds, PAGE_TGR_PRO_0, TGR_PRO_0_REG02,
+				   RTL93XX_TGR2_CFG_INV_HSO | RTL93XX_TGR2_CFG_INV_HSI, val);
 	if (ret)
 		return ret;
 
 	/* xsg_*_inv */
-	val = (rx_val << 1) | tx_val;
-	return rtpcs_sds_xsg_write_bits(sds, PAGE_SDS, 0x0, 9, 8, val);
+	val = FIELD_PREP(RTL_OTTO_INV_HSI, rx_val) | FIELD_PREP(RTL_OTTO_INV_HSO, tx_val);
+	return rtpcs_sds_xsg_write_mask(sds, PAGE_SDS, SDS_REG00,
+					RTL_OTTO_INV_HSI | RTL_OTTO_INV_HSO, val);
 }
 
 static const struct rtpcs_sds_tx_config rtpcs_931x_sds_tx_cfg_v1[] = {
@@ -4135,14 +4026,6 @@ static const struct rtpcs_sds_tx_config rtpcs_931x_sds_tx_cfg_ldac = { /* long D
 	.pre_amp = 0x00, .main_amp = 0x10, .post_amp = 0x14
 };
 
-/**
- * rtpcs_931x_sds_config_tx_amps - Configure SerDes TX amplifiers
- *
- * A SerDes has three amplifiers (pre, main, post) in the TX path that allow to tune the signal,
- * usually based on eye diagrams. This is needed to account for different tx media, i.e. PCB
- * trace, fiber, DAC. Using the amplifier coefficients, one can precondition the signal in such
- * a way so that it arrives "clean" at the partner.
- */
 static int rtpcs_931x_sds_config_tx_amps(struct rtpcs_serdes *sds, u8 pre_amp, u8 main_amp,
 					 u8 post_amp)
 {
@@ -4152,7 +4035,7 @@ static int rtpcs_931x_sds_config_tx_amps(struct rtpcs_serdes *sds, u8 pre_amp, u
 	cfg_val = FIELD_PREP(RTL931X_POST_AMP, post_amp) |
 		  FIELD_PREP(RTL931X_MAIN_AMP, main_amp) |
 		  FIELD_PREP(RTL931X_PRE_AMP, pre_amp);
-	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG01,
+	ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG01,
 				   RTL931X_POST_AMP | RTL931X_MAIN_AMP | RTL931X_PRE_AMP, cfg_val);
 	if (ret < 0)
 		return ret;
@@ -4163,7 +4046,7 @@ static int rtpcs_931x_sds_config_tx_amps(struct rtpcs_serdes *sds, u8 pre_amp, u
 	if (pre_amp)
 		en_val |= RTL931X_PRE_AMP_EN;
 
-	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_SPD_REG00,
+	return rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG00,
 				    RTL931X_POST_AMP_EN | RTL931X_PRE_AMP_EN, en_val);
 }
 
@@ -4173,78 +4056,62 @@ static int rtpcs_931x_sds_config_attachment(struct rtpcs_serdes *sds,
 {
 	struct rtpcs_serdes *even_sds = rtpcs_sds_get_even(sds);
 	const struct rtpcs_sds_tx_config *tx_cfg;
-	bool is_dac, is_10g;
+	bool use_dac_tuning, is_10g_mode;
 	int ret;
 
 	if (sds->type != RTPCS_SDS_TYPE_10G)
 		return 0;
 
-	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, 0xe, 13, 11, 0x0);
-	if (hw_mode != RTPCS_SDS_MODE_XSGMII)
-		rtpcs_931x_sds_reset_leq_dfe(sds);
-
-	/* SDK: media none behavior - baseline applied regardless of attachment */
-	rtpcs_931x_sds_10g_ana_pre(sds);
+	is_10g_mode = hw_mode == RTPCS_SDS_MODE_10GBASER ||
+		      hw_mode == RTPCS_SDS_MODE_XSGMII ||
+		      hw_mode == RTPCS_SDS_MODE_USXGMII;
 
 	rtpcs_sds_write_mask(sds, PAGE_ANA_MISC, ANA_MISC_REG00, RTL93XX_FRC_CMU_EN,
 			     RTL93XX_FRC_CMU_EN_FORCE_ON);
 	rtpcs_sds_write_mask(sds, PAGE_ANA_MISC, ANA_MISC_REG00, RTL93XX_FRC_V2ANALOG,
 			     RTL93XX_FRC_V2ANALOG_FORCE_OFF);
 
-	rtpcs_sds_write_bits(sds, PAGE_ANA_10G, 0xf, 5, 0, 0x4);
+	if (is_10g_mode) {
+		rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG14,
+				     RTL931X_RXCAL_SEL, RTL931X_RXCAL_SEL_DEFAULT);
+
+		rtpcs_931x_sds_10g_ana_pre(sds);
+
+		rtpcs_sds_write_bits(sds, PAGE_ANA_10G, 0xf, 5, 0,
+				     (attachment == RTPCS_SDS_ATTACH_FIBER) ? 0x2 : 0x4);
+	}
+
 	rtpcs_sds_write_bits(sds, PAGE_ANA_5G0, 0x12, 7, 6, 0x1);
 
-	if (attachment == RTPCS_SDS_ATTACH_NONE)
-		return 0;
+	/* DAC-specific tuning is only defined for 10GBase-R. */
+	use_dac_tuning = hw_mode == RTPCS_SDS_MODE_10GBASER &&
+			 (attachment == RTPCS_SDS_ATTACH_DAC_SHORT ||
+			  attachment == RTPCS_SDS_ATTACH_DAC_LONG);
 
-	is_dac = (attachment == RTPCS_SDS_ATTACH_DAC_SHORT ||
-		  attachment == RTPCS_SDS_ATTACH_DAC_LONG);
-	is_10g = (hw_mode == RTPCS_SDS_MODE_10GBASER ||
-		  hw_mode == RTPCS_SDS_MODE_XSGMII ||
-		  hw_mode == RTPCS_SDS_MODE_USXGMII);
+	rtpcs_sds_write(sds, PAGE_ANA_COM, 0x19, use_dac_tuning ? 0xf0a5 : 0xf0f0);
+	rtpcs_sds_write_mask(sds, PAGE_TGR_PRO_0, TGR_PRO_0_REG13, RTL93XX_CFG_LINKDW_SEL,
+			     use_dac_tuning ? RTL93XX_CFG_LINKDW_SEL_DAC :
+					      RTL93XX_CFG_LINKDW_SEL_NON_DAC);
 
-	rtpcs_sds_write_mask(sds, PAGE_ANA_MISC, ANA_MISC_REG00, RTL93XX_FRC_CMU_EN,
-			     RTL93XX_FRC_CMU_EN_UNFORCED);
-	rtpcs_sds_write_bits(sds, PAGE_ANA_5G0, 0x7, 15, 15, is_dac ? 0x1 : 0x0);
-	rtpcs_sds_write_mask(sds, PAGE_ANA_MISC, ANA_MISC_REG00, RTL93XX_FRC_CMU_EN,
-			     RTL93XX_FRC_CMU_EN_FORCE_ON);
-
-	switch (attachment) {
-	case RTPCS_SDS_ATTACH_DAC_SHORT:
-	case RTPCS_SDS_ATTACH_DAC_LONG:
-		tx_cfg = (attachment == RTPCS_SDS_ATTACH_DAC_SHORT) ? &rtpcs_931x_sds_tx_cfg_sdac :
-								      &rtpcs_931x_sds_tx_cfg_ldac;
-
-		rtpcs_sds_write(sds, PAGE_ANA_COM, 0x19, 0xf0a5);
-		rtpcs_sds_write(even_sds, PAGE_ANA_10G, 0x8, 0x02a0); /* [10:7] TX impedance */
-		break;
-
-	case RTPCS_SDS_ATTACH_FIBER:
-		if (is_10g)
-			rtpcs_sds_write_bits(sds, PAGE_ANA_10G, 0xf, 5, 0, 0x2);
-
-		fallthrough;
-	default:
-		if (sds->ctrl->chip_version == RTPCS_CHIP_V2)
+	if (is_10g_mode) {
+		if (use_dac_tuning)
+			tx_cfg = (attachment == RTPCS_SDS_ATTACH_DAC_SHORT) ?
+				 &rtpcs_931x_sds_tx_cfg_sdac : &rtpcs_931x_sds_tx_cfg_ldac;
+		else if (sds->ctrl->chip_version == RTPCS_CHIP_V2)
 			tx_cfg = &rtpcs_931x_sds_tx_cfg_v2[sds->id - 2];
 		else
 			tx_cfg = &rtpcs_931x_sds_tx_cfg_v1[sds->id - 2];
 
-		rtpcs_sds_write(sds, PAGE_ANA_COM, 0x19, 0xf0f0);
-		rtpcs_sds_write(even_sds, PAGE_ANA_10G, 0x8, 0x0294); /* [10:7] TX impedance */
-		break;
-	}
+		rtpcs_sds_write(even_sds, PAGE_ANA_10G, 0x8,
+				use_dac_tuning ? 0x02a0 : 0x0294);
 
-	ret = rtpcs_931x_sds_config_tx_amps(sds, tx_cfg->pre_amp, tx_cfg->main_amp,
-					    tx_cfg->post_amp);
-	if (ret)
-		return ret;
+		ret = rtpcs_931x_sds_config_tx_amps(sds, tx_cfg->pre_amp, tx_cfg->main_amp,
+						    tx_cfg->post_amp);
+		if (ret)
+			return ret;
 
-	rtpcs_sds_write_mask(sds, PAGE_TGR_PRO_0, TGR_PRO_0_REG13, RTL93XX_CFG_LINKDW_SEL,
-			     is_dac ? RTL93XX_CFG_LINKDW_SEL_DAC : RTL93XX_CFG_LINKDW_SEL_NON_DAC);
-
-	if (is_10g)
 		rtpcs_931x_sds_10g_ana_post(sds);
+	}
 
 	rtpcs_sds_write_mask(sds, PAGE_ANA_MISC, ANA_MISC_REG00, RTL93XX_FRC_V2ANALOG,
 			     RTL93XX_FRC_V2ANALOG_UNFORCED);
@@ -4260,31 +4127,74 @@ static int rtpcs_931x_sds_config_attachment(struct rtpcs_serdes *sds,
 				 BIT(sds->id - 2), BIT(sds->id - 2));
 }
 
-/*
- * rtpcs_931x_sds_post_config() - RX calibration, run after power-up.
- *
- * Vendor SDK: _phy_rtl9310_rxCali(). Dispatches by attachment, mirroring
- * the SDK's own split into separate calibration paths per attachment.
- */
-static int rtpcs_931x_sds_post_config(struct rtpcs_serdes *sds, enum rtpcs_sds_mode hw_mode)
+static int rtpcs_931x_sds_rx_calibrate(struct rtpcs_serdes *sds)
 {
-	if (sds->type != RTPCS_SDS_TYPE_10G)
-		return 0;
+	int ret;
+
+	if (sds->hw_mode != RTPCS_SDS_MODE_XSGMII)
+		rtpcs_931x_sds_rxcal_init(sds);
 
 	switch (sds->attachment) {
 	case RTPCS_SDS_ATTACH_PHY:
-		rtpcs_931x_sds_rxcal_leq_adapt(sds);
+		ret = rtpcs_931x_sds_rxcal_leq_adapt(sds);
 		break;
 
 	case RTPCS_SDS_ATTACH_FIBER:
-		if (hw_mode == RTPCS_SDS_MODE_10GBASER)
-			rtpcs_931x_sds_rxcal_fiber_adapt(sds);
+		ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG14,
+					   RTL931X_RXCAL_SEL, RTL931X_RXCAL_SEL_FIBER);
+		if (ret < 0) {
+			dev_err(sds->ctrl->dev, "SerDes %u: RX calibration selection failed: %d\n",
+				sds->id, ret);
+			break;
+		}
+		ret = rtpcs_931x_sds_rxcal_fiber_adapt(sds);
+		break;
+
+	case RTPCS_SDS_ATTACH_DAC_SHORT:
+	case RTPCS_SDS_ATTACH_DAC_LONG:
+		ret = rtpcs_sds_write_mask(sds, PAGE_ANA_10G, ANA_RATE_REG14,
+					   RTL931X_RXCAL_SEL, RTL931X_RXCAL_SEL_DAC);
+		if (ret < 0) {
+			dev_err(sds->ctrl->dev, "SerDes %u: DAC RX calibration selection failed: %d\n",
+				sds->id, ret);
+			break;
+		}
+		ret = rtpcs_931x_sds_rxcal_dac_adapt(sds);
 		break;
 
 	default:
-		/* TODO: DAC RX calibration */
-		break;
+		return -EOPNOTSUPP;
 	}
+
+	if (ret < 0 && sds->hw_mode != RTPCS_SDS_MODE_XSGMII)
+		rtpcs_931x_sds_rxcal_init(sds);
+	return ret;
+}
+
+/* Apply acquisition defaults and defer calibration until RX is ready. */
+static int rtpcs_931x_sds_post_config(struct rtpcs_serdes *sds, enum rtpcs_sds_mode hw_mode)
+{
+	bool needs_rxcal;
+
+	if (sds->type != RTPCS_SDS_TYPE_10G || sds->attachment == RTPCS_SDS_ATTACH_NONE)
+		return 0;
+	if (hw_mode != RTPCS_SDS_MODE_10GBASER &&
+	    hw_mode != RTPCS_SDS_MODE_XSGMII &&
+	    hw_mode != RTPCS_SDS_MODE_USXGMII)
+		return 0;
+
+	needs_rxcal = sds->attachment == RTPCS_SDS_ATTACH_PHY ||
+		      hw_mode == RTPCS_SDS_MODE_10GBASER;
+	if (needs_rxcal)
+		WRITE_ONCE(sds->rx_phase, RTPCS_RX_PHASE_CALIBRATION);
+
+	if (hw_mode != RTPCS_SDS_MODE_XSGMII)
+		rtpcs_931x_sds_rxcal_init(sds);
+
+	if (!needs_rxcal)
+		return 0;
+
+	rtpcs_93xx_sds_arm_rxcal(sds, RTPCS_931X_RXCAL_START_MS);
 
 	return 0;
 }
@@ -4320,7 +4230,7 @@ static int rtpcs_931x_sds_config_hw_mode(struct rtpcs_serdes *sds,
 		break;
 
 	case RTPCS_SDS_MODE_XSGMII:
-		rtpcs_sds_xsg_write_bits(sds, PAGE_SDS, 0xe, 12, 12, 0x1);
+		rtpcs_sds_xsg_write_mask(sds, PAGE_SDS, 0xe, BIT(12), BIT(12));
 		break;
 
 	case RTPCS_SDS_MODE_USXGMII:
@@ -4335,18 +4245,11 @@ static int rtpcs_931x_sds_config_hw_mode(struct rtpcs_serdes *sds,
 	return rtpcs_93xx_sds_config_cmu(sds, hw_mode);
 }
 
-/**
- * rtpcs_931x_init_mac_groups - Initialize MAC groups
- *
- * RTL931x organizes MACs into 12 groups (one per SerDes) that must be explicitly
- * enabled before link establishment. Without initialization, link may fail or
- * packets may be corrupted, especially in USXGMII/XSGMII modes.
- *
- * Simply enable all MACs by writing 0xffffffff to all group registers. Unused
- * MACs and reserved bits are harmless, avoiding complex per-SerDes logic.
- *
- * This lives in the PCS driver since groups are tied to SerDes, and the DSA
- * driver has no SerDes awareness.
+/*
+ * RTL931x MAC groups follow the SerDes and must be enabled before link-up
+ * to avoid link failures or packet corruption, especially with USXGMII/XSGMII.
+ * Enable all groups; unused MACs/reserved bits are harmless. Initialization
+ * lives here because the DSA driver has no SerDes awareness.
  */
 static int rtpcs_931x_init_mac_groups(struct rtpcs_ctrl *ctrl)
 {
@@ -4369,9 +4272,88 @@ static int rtpcs_931x_init_mac_groups(struct rtpcs_ctrl *ctrl)
 	return 0;
 }
 
+struct rtpcs_931x_mux_config {
+	u64 ports;
+	u32 mux0;
+	u32 mux1;
+};
+
+static const struct rtpcs_931x_mux_config rtpcs_931x_qxgmii_mux[] = {
+	[2] = {
+		.ports = BIT_ULL(4) | BIT_ULL(5),
+		.mux0 = RTPCS_931X_P4_GMII_SEL_SDS2_CH2 | RTPCS_931X_P5_GMII_SEL_SDS2_CH3,
+		.mux1 = RTPCS_931X_SDS2_CH2_GMII_SEL_MAC4 | RTPCS_931X_SDS2_CH3_GMII_SEL_MAC5,
+	},
+	[3] = {
+		.ports = BIT_ULL(12) | BIT_ULL(13),
+		.mux0 = RTPCS_931X_P12_GMII_SEL_SDS3_CH2 | RTPCS_931X_P13_GMII_SEL_SDS3_CH3,
+		.mux1 = RTPCS_931X_SDS3_CH2_GMII_SEL_MAC12 | RTPCS_931X_SDS3_CH3_GMII_SEL_MAC13,
+	},
+	[4] = {
+		.ports = BIT_ULL(20) | BIT_ULL(21),
+		.mux0 = RTPCS_931X_P20_GMII_SEL_SDS4_CH2 | RTPCS_931X_P21_GMII_SEL_SDS4_CH3,
+		.mux1 = RTPCS_931X_SDS4_CH2_GMII_SEL_MAC20 | RTPCS_931X_SDS4_CH3_GMII_SEL_MAC21,
+	},
+	[5] = {
+		.ports = BIT_ULL(28) | BIT_ULL(29),
+		.mux0 = RTPCS_931X_P28_GMII_SEL_SDS5_CH2 | RTPCS_931X_P29_GMII_SEL_SDS5_CH3,
+		.mux1 = RTPCS_931X_SDS5_CH2_GMII_SEL_MAC28 | RTPCS_931X_SDS5_CH3_GMII_SEL_MAC29,
+	},
+	[6] = {
+		.ports = BIT_ULL(36) | BIT_ULL(37),
+		.mux0 = RTPCS_931X_P36_GMII_SEL_SDS6_CH2 | RTPCS_931X_P37_GMII_SEL_SDS6_CH3,
+		.mux1 = RTPCS_931X_SDS6_CH2_GMII_SEL_MAC36 | RTPCS_931X_SDS6_CH3_GMII_SEL_MAC37,
+	},
+	[7] = {
+		.ports = BIT_ULL(44) | BIT_ULL(45),
+		.mux0 = RTPCS_931X_P44_GMII_SEL_SDS7_CH2 | RTPCS_931X_P45_GMII_SEL_SDS7_CH3,
+		.mux1 = RTPCS_931X_SDS7_CH2_GMII_SEL_MAC44 | RTPCS_931X_SDS7_CH3_GMII_SEL_MAC45,
+	},
+	[8] = {
+		.ports = BIT_ULL(50),
+		.mux1 = RTPCS_931X_P50_GMII_SEL_SDS8_CH2,
+	},
+	[9] = {
+		.ports = BIT_ULL(42) | BIT_ULL(43) | BIT_ULL(46) | BIT_ULL(47),
+		.mux0 = RTPCS_931X_P42_GMII_SEL_SDS9_CH0 | RTPCS_931X_P43_GMII_SEL_SDS9_CH1 |
+			RTPCS_931X_P46_GMII_SEL_SDS9_CH2 | RTPCS_931X_P47_GMII_SEL_SDS9_CH3,
+		.mux1 = RTPCS_931X_SDS9_CH0_GMII_SEL_MAC42,
+	},
+};
+
+static int rtpcs_931x_init_mux(struct rtpcs_ctrl *ctrl)
+{
+	u32 mux0 = 0, mux1 = 0;
+	int ret;
+
+	for (int i = 2; i < ARRAY_SIZE(rtpcs_931x_qxgmii_mux); i++) {
+		const struct rtpcs_931x_mux_config *config = &rtpcs_931x_qxgmii_mux[i];
+
+		for (int j = 0; j < RTPCS_931X_MUX_CHANNELS; j++) {
+			int port = ctrl->serdes[i].link_port[j];
+
+			if (port < 0 || port >= RTPCS_931X_CPU_PORT ||
+			    !(config->ports & BIT_ULL(port)))
+				continue;
+
+			mux0 |= config->mux0;
+			mux1 |= config->mux1;
+			break;
+		}
+	}
+
+	ret = regmap_write(ctrl->map, RTPCS_931X_SERDES_MUX_CTRL_0, mux0);
+	if (ret)
+		return ret;
+
+	return regmap_update_bits(ctrl->map, RTPCS_931X_SERDES_MUX_CTRL_1,
+				  RTPCS_931X_SERDES_MUX_CTRL_1_FIELDS, mux1);
+}
+
 static int rtpcs_931x_sds_probe(struct rtpcs_serdes *sds)
 {
 	u32 base = RTPCS_931X_SERDES_MODE_CTRL + 4 * (sds->id >> 2);
+	struct device *dev = sds->ctrl->dev;
 	u8 lsb = (sds->id & 3) * 8;
 	int ret;
 
@@ -4383,17 +4365,17 @@ static int rtpcs_931x_sds_probe(struct rtpcs_serdes *sds)
 	rtpcs_93xx_sds_fill_caps(sds);
 
 	/*
-	 * Width is 7 bits (lsb..lsb+6) so every MAC mode write also clears
+	 * Width is 7 bits (lsb..lsb+6) so every switch-core mode write also clears
 	 * bit 5 (FEC enable) and bit 6 (10G speedup). These are mode-dependent
 	 * and not yet programmed here; keeping them cleared matches the
 	 * original 8-bit-wide write behaviour.
 	 */
-	ret = rtpcs_sds_alloc_field(sds, &sds->swcore_regs.mac_mode,
+	ret = rtpcs_sds_alloc_field(sds, &sds->swcore_regs.mode,
 				    base, lsb, lsb + 6);
 	if (ret)
 		return ret;
 
-	ret = rtpcs_sds_alloc_field(sds, &sds->swcore_regs.mac_mode_force,
+	ret = rtpcs_sds_alloc_field(sds, &sds->swcore_regs.mode_force,
 				    base, lsb + 7, lsb + 7);
 	if (ret)
 		return ret;
@@ -4412,7 +4394,10 @@ static int rtpcs_931x_sds_probe(struct rtpcs_serdes *sds)
 			return ret;
 	}
 
-	return 0;
+	INIT_DELAYED_WORK(&sds->cali_work, rtpcs_93xx_rx_cali_work_handler);
+	INIT_DELAYED_WORK(&sds->linkmon_work, rtpcs_sds_linkmon_work_handler);
+
+	return devm_add_action_or_reset(dev, rtpcs_sds_cancel_rx_work, sds);
 }
 
 static int rtpcs_931x_init(struct rtpcs_ctrl *ctrl)
@@ -4420,6 +4405,10 @@ static int rtpcs_931x_init(struct rtpcs_ctrl *ctrl)
 	int ret;
 
 	ret = rtpcs_931x_init_mac_groups(ctrl);
+	if (ret < 0)
+		return ret;
+
+	ret = rtpcs_931x_init_mux(ctrl);
 	if (ret < 0)
 		return ret;
 
@@ -4485,13 +4474,6 @@ static void rtpcs_pcs_get_state_mac(struct rtpcs_link *link,
 		state->speed = SPEED_1000;
 		break;
 	case RTPCS_SPEED_10000:
-	case RTPCS_SPEED_10000_LEGACY:
-		/*
-		 * The legacy mode is ok so far with minor inconsistencies. On RTL838x this flag
-		 * is either 500M or 2G. It might be that MAC_GLITE_STS register tells more. On
-		 * RTL839x this is either 500M or 10G. More info might be in MAC_LINK_500M_STS.
-		 * Without support for the 500M modes simply resolve to 10G.
-		 */
 		state->speed = SPEED_10000;
 		break;
 	case RTPCS_SPEED_2500:
@@ -4501,7 +4483,9 @@ static void rtpcs_pcs_get_state_mac(struct rtpcs_link *link,
 		state->speed = SPEED_5000;
 		break;
 	default:
-		dev_err(ctrl->dev, "unknown speed %d\n", speed);
+		dev_err(ctrl->dev, "Port %d: unknown MAC speed encoding %d\n", port, speed);
+		state->link = 0;
+		return;
 	}
 
 	if (rtpcs_regmap_read_bits(ctrl, ctrl->cfg->mac_rx_pause_sts, port, port))
@@ -4535,7 +4519,23 @@ static void rtpcs_pcs_get_state_c37(struct rtpcs_serdes *sds, unsigned int neg_m
 	phylink_mii_c22_pcs_decode_state(state, neg_mode, bmsr, lpa);
 }
 
-/* Decode the Clause 37 modes directly and use the MAC-side mirror otherwise. */
+static void rtpcs_pcs_get_state_10gr(struct rtpcs_serdes *sds,
+				     struct phylink_link_state *state)
+{
+	bool latch_sts;
+	int link;
+
+	/* PCS RX link status instead of the MAC mirror. */
+	link = rtpcs_93xx_sds_10gr_link_status(sds, &latch_sts);
+	if (link <= 0 || !latch_sts)
+		return;
+
+	state->link = 1;
+	state->speed = SPEED_10000;
+	state->duplex = DUPLEX_FULL;
+}
+
+/* Decode the Clause 37 and 10GBase-R modes directly, use the MAC-side mirror otherwise. */
 static void rtpcs_pcs_get_state(struct phylink_pcs *pcs, unsigned int neg_mode,
 				struct phylink_link_state *state)
 {
@@ -4552,18 +4552,68 @@ static void rtpcs_pcs_get_state(struct phylink_pcs *pcs, unsigned int neg_mode,
 		state->pause &= ~(MLO_PAUSE_RX | MLO_PAUSE_TX);
 	}
 
+	if (READ_ONCE(sds->rx_phase) == RTPCS_RX_PHASE_CALIBRATION)
+		return;
+
 	mutex_lock(&ctrl->lock);
+	if (sds->rx_phase == RTPCS_RX_PHASE_CALIBRATION)
+		goto unlock;
+
 	switch (sds->hw_mode) {
 	case RTPCS_SDS_MODE_SGMII:
 	case RTPCS_SDS_MODE_1000BASEX:
 	case RTPCS_SDS_MODE_2500BASEX:
 		rtpcs_pcs_get_state_c37(sds, neg_mode, state);
 		break;
+	case RTPCS_SDS_MODE_10GBASER:
+		rtpcs_pcs_get_state_10gr(sds, state);
+		break;
 	default:
 		rtpcs_pcs_get_state_mac(link, state);
 		break;
 	}
+unlock:
 	mutex_unlock(&ctrl->lock);
+}
+
+static int rtpcs_pcs_enable(struct phylink_pcs *pcs)
+{
+	struct rtpcs_link *link = rtpcs_phylink_pcs_to_link(pcs);
+
+	scoped_guard(mutex, &link->ctrl->lock)
+		link->enabled = true;
+
+	return 0;
+}
+
+static void rtpcs_pcs_disable(struct phylink_pcs *pcs)
+{
+	struct rtpcs_link *link = rtpcs_phylink_pcs_to_link(pcs);
+	struct rtpcs_ctrl *ctrl = link->ctrl;
+	struct rtpcs_serdes *sds = link->sds;
+	bool power_off;
+	int ret;
+
+	scoped_guard(mutex, &ctrl->lock) {
+		link->enabled = false;
+		power_off = sds->ops->power_off && !rtpcs_sds_has_enabled_links(sds);
+	}
+	if (!power_off)
+		return;
+
+	rtpcs_sds_cancel_rx_work(sds);
+
+	scoped_guard(mutex, &ctrl->lock) {
+		if (rtpcs_sds_has_enabled_links(sds))
+			return;
+
+		ret = sds->ops->power_off(sds);
+		rtpcs_sds_set_cached_mode(sds, RTPCS_SDS_MODE_OFF, RTPCS_SDS_USXGMII_SM_NONE);
+		if (ret < 0)
+			dev_err(ctrl->dev, "SerDes %u: failed to power off: %d\n", sds->id, ret);
+		else
+			dev_info(ctrl->dev, "SerDes %u powered down\n", sds->id);
+	}
 }
 
 static void rtpcs_pcs_an_restart(struct phylink_pcs *pcs)
@@ -4577,18 +4627,61 @@ static void rtpcs_pcs_an_restart(struct phylink_pcs *pcs)
 	mutex_unlock(&ctrl->lock);
 }
 
+static int rtpcs_sds_reconfigure_attachment(struct rtpcs_serdes *sds)
+{
+	int power_ret, ret;
+
+	if (!sds->ops->config_attachment || sds->hw_mode == RTPCS_SDS_MODE_OFF)
+		return 0;
+
+	/* Preserve the interface mode while changing the analog attachment settings. */
+	ret = sds->ops->set_power_down(sds, true);
+	if (ret < 0)
+		return ret;
+
+	ret = sds->ops->config_attachment(sds, sds->attachment, sds->hw_mode);
+	power_ret = sds->ops->set_power_down(sds, false);
+
+	return ret < 0 ? ret : power_ret;
+}
+
 static int rtpcs_pcs_config(struct phylink_pcs *pcs, unsigned int neg_mode,
 			    phy_interface_t interface, const unsigned long *advertising,
-			    bool permit_pause_to_mac)
+			    bool permit_pause_to_mac, const struct phylink_media *media)
 {
 	struct rtpcs_link *link = rtpcs_phylink_pcs_to_link(pcs);
+	enum rtpcs_sds_usxgmii_submode submode;
+	bool mode_changed, attachment_changed;
 	struct rtpcs_ctrl *ctrl = link->ctrl;
 	struct rtpcs_serdes *sds = link->sds;
 	enum rtpcs_sds_attachment attachment;
-	enum rtpcs_sds_usxgmii_submode submode;
 	enum rtpcs_sds_mode hw_mode;
-	bool mode_changed;
 	int changed, ret;
+
+	if (sds->num_of_links == 1) {
+		attachment = rtpcs_media_attachment(media);
+		scoped_guard(mutex, &ctrl->lock)
+			attachment_changed = sds->attachment != attachment ||
+					     link->media_generation != media->generation;
+	} else {
+		if (media->type == PHYLINK_MEDIA_NONE) {
+			link->media_generation = media->generation;
+			return 0;
+		}
+		attachment = RTPCS_SDS_ATTACH_PHY;
+		attachment_changed = false;
+	}
+	if (attachment_changed || attachment == RTPCS_SDS_ATTACH_NONE) {
+		rtpcs_sds_cancel_rx_work(sds);
+		scoped_guard(mutex, &ctrl->lock)
+			sds->attachment = attachment;
+	}
+
+	/* Media removal only stops attachment work; do not reactivate the lane. */
+	if (attachment == RTPCS_SDS_ATTACH_NONE) {
+		link->media_generation = media->generation;
+		return 0;
+	}
 
 	ret = rtpcs_sds_select_hw_mode(sds, interface, &hw_mode, &submode);
 	if (ret < 0) {
@@ -4599,12 +4692,13 @@ static int rtpcs_pcs_config(struct phylink_pcs *pcs, unsigned int neg_mode,
 
 	scoped_guard(mutex, &ctrl->lock) {
 		mode_changed = sds->hw_mode != hw_mode || sds->usxgmii_submode != submode;
-		if (mode_changed) {
-			if (sds->rxcal_pending)
-				dev_dbg(ctrl->dev, "SerDes %u: invalidating pending RX calibration for mode change\n",
-					sds->id);
-			sds->rxcal_pending = false;
+		if (mode_changed || attachment_changed) {
+			/* invalidating run due to configuration change */
+			WRITE_ONCE(sds->rx_phase, RTPCS_RX_PHASE_IDLE);
+			sds->rxmon_down = 0;
+		}
 
+		if (mode_changed) {
 			ret = rtpcs_sds_config_polarity(sds, interface);
 			if (ret < 0) {
 				dev_err(ctrl->dev, "failed to configure polarity of SerDes %u\n",
@@ -4620,26 +4714,21 @@ static int rtpcs_pcs_config(struct phylink_pcs *pcs, unsigned int neg_mode,
 			if (ret < 0)
 				return ret;
 
-			if (sds->ops->config_attachment) {
-				ret = rtpcs_sds_select_attachment(hw_mode, &attachment);
+			if (sds->ops->config_attachment && hw_mode != RTPCS_SDS_MODE_OFF) {
+				ret = sds->ops->config_attachment(sds, sds->attachment, hw_mode);
 				if (ret < 0)
 					return ret;
-
-				ret = sds->ops->config_attachment(sds, attachment, hw_mode);
-				if (ret < 0)
-					return ret;
-
-				sds->attachment = attachment;
 			}
 
-			ret = sds->ops->set_hw_mode(sds, hw_mode, submode);
+			ret = rtpcs_sds_set_hw_mode(sds, hw_mode, submode);
 			if (ret < 0)
 				return ret;
 
-			sds->hw_mode = hw_mode;
-			sds->usxgmii_submode = submode;
-
 			ret = sds->ops->activate(sds);
+			if (ret < 0)
+				return ret;
+		} else if (attachment_changed) {
+			ret = rtpcs_sds_reconfigure_attachment(sds);
 			if (ret < 0)
 				return ret;
 		} else {
@@ -4651,7 +4740,7 @@ static int rtpcs_pcs_config(struct phylink_pcs *pcs, unsigned int neg_mode,
 		if (changed < 0)
 			return changed;
 
-		if (mode_changed) {
+		if (mode_changed || attachment_changed) {
 			if (sds->ops->post_config) {
 				ret = sds->ops->post_config(sds, hw_mode);
 				if (ret < 0)
@@ -4664,12 +4753,19 @@ static int rtpcs_pcs_config(struct phylink_pcs *pcs, unsigned int neg_mode,
 				 sds->id, phy_modes(interface));
 		}
 	}
+	link->media_generation = media->generation;
 
-	/* Forced SGMII links cannot report PCS changes through MAC link IRQs. */
-	pcs->poll = interface == PHY_INTERFACE_MODE_SGMII &&
-		    neg_mode == PHYLINK_PCS_NEG_INBAND_ENABLED;
+	/*
+	 * Calibration completion may not generate a MAC link IRQ.
+	 * Forced SGMII links also require polling instead of MAC link IRQs.
+	 */
+	pcs->poll = hw_mode == RTPCS_SDS_MODE_10GBASER ||
+		    hw_mode == RTPCS_SDS_MODE_USXGMII ||
+		    hw_mode == RTPCS_SDS_MODE_XSGMII ||
+		    (interface == PHY_INTERFACE_MODE_SGMII &&
+		     neg_mode == PHYLINK_PCS_NEG_INBAND_ENABLED);
 
-	return changed;
+	return changed || attachment_changed;
 }
 
 static void rtpcs_mdio_bus_put(void *data)
@@ -4725,13 +4821,8 @@ static struct rtpcs_serdes *rtpcs_find_serdes(struct rtpcs_ctrl *ctrl,
 }
 
 /*
- * Walk the sibling switch's ethernet-ports subtree to learn which MAC port
- * each (SerDes, link_idx) pair serves. Same "backwards" topology lookup the
- * sibling MDIO driver does for phy-handle: the DT already encodes the
- * mapping via per-port pcs-handle properties, so the driver doesn't need a
- * parallel per-SoC table. pcs_get_state still needs the port number to
- * index MAC-side link status registers; it reads link_port[] populated
- * here.
+ * Map each (SerDes, link index) to its MAC port through pcs-handle properties.
+ * The port number indexes the MAC link-status registers.
  */
 static int rtpcs_map_links(struct device *dev, struct rtpcs_ctrl *ctrl)
 {
@@ -4794,6 +4885,15 @@ put_switch:
 	return ret;
 }
 
+static void rtpcs_free_links(void *data)
+{
+	struct rtpcs_ctrl *ctrl = data;
+
+	for (int i = 0; i < ctrl->cfg->serdes_count; i++)
+		for (int j = 0; j < RTPCS_MAX_LINKS_PER_SDS; j++)
+			kfree(ctrl->serdes[i].link[j]);
+}
+
 static struct phylink_pcs *rtpcs_pcs_get(struct fwnode_reference_args *pcsspec, void *data)
 {
 	struct rtpcs_serdes *sds = data;
@@ -4817,20 +4917,23 @@ static struct phylink_pcs *rtpcs_pcs_get(struct fwnode_reference_args *pcsspec, 
 		return ERR_PTR(-ENODEV);
 	}
 
-	if (!sds->link[link_idx]) {
-		link = devm_kzalloc(dev, sizeof(*link), GFP_KERNEL);
-		if (!link)
-			return ERR_PTR(-ENOMEM);
+	scoped_guard(mutex, &sds->ctrl->lock) {
+		if (!sds->link[link_idx]) {
+			link = kzalloc(sizeof(*link), GFP_KERNEL);
+			if (!link)
+				return ERR_PTR(-ENOMEM);
 
-		link->ctrl = sds->ctrl;
-		link->port = sds->link_port[link_idx];
-		link->sds = sds;
-		link->pcs.ops = sds->ctrl->cfg->pcs_ops;
+			link->ctrl = sds->ctrl;
+			link->port = sds->link_port[link_idx];
+			link->sds = sds;
+			link->pcs.ops = sds->ctrl->cfg->pcs_ops;
+			link->pcs.media_teardown = true;
 
-		sds->link[link_idx] = link;
+			sds->link[link_idx] = link;
+		}
+
+		return &sds->link[link_idx]->pcs;
 	}
-
-	return &sds->link[link_idx]->pcs;
 }
 
 static int rtpcs_probe(struct platform_device *pdev)
@@ -4860,10 +4963,16 @@ static int rtpcs_probe(struct platform_device *pdev)
 	if (IS_ERR(ctrl->bus))
 		return PTR_ERR(ctrl->bus);
 
+	/* Registered before RX cleanup so lazy link objects outlive RX work. */
+	ret = devm_add_action_or_reset(dev, rtpcs_free_links, ctrl);
+	if (ret)
+		return ret;
+
 	for (i = 0; i < ctrl->cfg->serdes_count; i++) {
 		sds = &ctrl->serdes[i];
 
 		sds->ctrl = ctrl;
+		sds->attachment = RTPCS_SDS_ATTACH_PHY;
 		sds->first_start = true;
 		sds->id = i;
 		sds->ops = ctrl->cfg->sds_ops;
@@ -4920,6 +5029,8 @@ static int rtpcs_probe(struct platform_device *pdev)
 }
 
 static const struct phylink_pcs_ops rtpcs_pcs_ops = {
+	.pcs_enable		= rtpcs_pcs_enable,
+	.pcs_disable		= rtpcs_pcs_disable,
 	.pcs_an_restart		= rtpcs_pcs_an_restart,
 	.pcs_config		= rtpcs_pcs_config,
 	.pcs_get_state		= rtpcs_pcs_get_state,
@@ -4936,6 +5047,8 @@ static const struct rtpcs_sds_ops rtpcs_838x_sds_ops = {
 	.config_hw_mode		= rtpcs_838x_sds_config_hw_mode,
 	.set_hw_mode		= rtpcs_838x_sds_set_mode,
 	.post_config		= rtpcs_838x_sds_post_config,
+	.rx_link_status		= rtpcs_838x_sds_rx_link_status,
+	.rx_recover		= rtpcs_838x_sds_rx_recover,
 };
 
 static const struct rtpcs_config rtpcs_838x_cfg = {
@@ -4988,13 +5101,17 @@ static const struct rtpcs_sds_ops rtpcs_930x_sds_ops = {
 	.read			= rtpcs_930x_sds_op_read,
 	.write			= rtpcs_930x_sds_op_write,
 	.write_mask		= rtpcs_930x_sds_op_write_mask,
-	.xsg_write		= rtpcs_930x_sds_op_xsg_write,
+	.xsg_write_mask		= rtpcs_930x_sds_op_xsg_write_mask,
+	.get_xsgmii_link	= rtpcs_930x_sds_get_xsgmii_link,
+	.rx_calibrate		= rtpcs_930x_sds_rx_calibrate,
+	.rx_link_status		= rtpcs_93xx_sds_rx_link_status,
+	.rx_recover		= rtpcs_93xx_sds_rx_recover,
 	.set_autoneg		= rtpcs_93xx_sds_set_autoneg,
 	.restart_autoneg	= rtpcs_generic_sds_restart_autoneg,
 	.get_pll_select		= rtpcs_930x_sds_get_pll_select,
 	.set_pll_select		= rtpcs_930x_sds_set_pll_select,
 	.reset_cmu		= rtpcs_930x_sds_reset_cmu,
-	.set_power		= rtpcs_930x_sds_set_power,
+	.set_power_down		= rtpcs_93xx_sds_set_analog_power_down,
 	.config_polarity	= rtpcs_930x_sds_config_polarity,
 	.deactivate		= rtpcs_930x_sds_deactivate,
 	.activate		= rtpcs_930x_sds_activate,
@@ -5002,6 +5119,7 @@ static const struct rtpcs_sds_ops rtpcs_930x_sds_ops = {
 	.set_hw_mode		= rtpcs_930x_sds_set_mode,
 	.config_attachment	= rtpcs_930x_sds_config_attachment,
 	.post_config		= rtpcs_930x_sds_post_config,
+	.power_off		= rtpcs_93xx_sds_power_off,
 };
 
 static const struct rtpcs_config rtpcs_930x_cfg = {
@@ -5016,6 +5134,7 @@ static const struct rtpcs_config rtpcs_930x_cfg = {
 	.pcs_ops		= &rtpcs_pcs_ops,
 	.sds_ops		= &rtpcs_930x_sds_ops,
 	.phy_page		= PAGE_FIB,
+	.sym_err_page		= PAGE_SDS_EXT,
 	.sds_hw_mode_vals	= rtpcs_93xx_sds_hw_mode_vals,
 	.init			= rtpcs_93xx_init,
 	.sds_probe		= rtpcs_930x_sds_probe,
@@ -5025,12 +5144,16 @@ static const struct rtpcs_sds_ops rtpcs_931x_sds_ops = {
 	.read			= rtpcs_generic_sds_op_read,
 	.write			= rtpcs_generic_sds_op_write,
 	.write_mask		= rtpcs_generic_sds_op_write_mask,
-	.xsg_write		= rtpcs_931x_sds_op_xsg_write,
+	.xsg_write_mask		= rtpcs_931x_sds_op_xsg_write_mask,
+	.get_xsgmii_link	= rtpcs_931x_sds_get_xsgmii_link,
+	.rx_calibrate		= rtpcs_931x_sds_rx_calibrate,
+	.rx_link_status		= rtpcs_93xx_sds_rx_link_status,
+	.rx_recover		= rtpcs_93xx_sds_rx_recover,
 	.set_autoneg		= rtpcs_93xx_sds_set_autoneg,
 	.restart_autoneg	= rtpcs_generic_sds_restart_autoneg,
 	.get_pll_select		= rtpcs_931x_sds_get_pll_select,
 	.set_pll_select		= rtpcs_931x_sds_set_pll_select,
-	.set_power		= rtpcs_931x_sds_power,
+	.set_power_down		= rtpcs_931x_sds_set_power_down,
 	.config_polarity	= rtpcs_931x_sds_config_polarity,
 	.deactivate		= rtpcs_931x_sds_deactivate,
 	.activate		= rtpcs_931x_sds_activate,
@@ -5038,6 +5161,7 @@ static const struct rtpcs_sds_ops rtpcs_931x_sds_ops = {
 	.set_hw_mode		= rtpcs_931x_sds_set_mode,
 	.config_attachment	= rtpcs_931x_sds_config_attachment,
 	.post_config		= rtpcs_931x_sds_post_config,
+	.power_off		= rtpcs_93xx_sds_power_off,
 };
 
 static const struct rtpcs_config rtpcs_931x_cfg = {
@@ -5052,28 +5176,17 @@ static const struct rtpcs_config rtpcs_931x_cfg = {
 	.pcs_ops		= &rtpcs_pcs_ops,
 	.sds_ops		= &rtpcs_931x_sds_ops,
 	.phy_page		= DIGI_1(PAGE_FIB),
+	.sym_err_page		= DIGI_1(PAGE_SDS_EXT),
 	.sds_hw_mode_vals	= rtpcs_93xx_sds_hw_mode_vals,
 	.init			= rtpcs_931x_init,
 	.sds_probe		= rtpcs_931x_sds_probe,
 };
 
 static const struct of_device_id rtpcs_of_match[] = {
-	{
-		.compatible = "realtek,rtl8380-pcs",
-		.data = &rtpcs_838x_cfg,
-	},
-	{
-		.compatible = "realtek,rtl8392-pcs",
-		.data = &rtpcs_839x_cfg,
-	},
-	{
-		.compatible = "realtek,rtl9301-pcs",
-		.data = &rtpcs_930x_cfg,
-	},
-	{
-		.compatible = "realtek,rtl9311-pcs",
-		.data = &rtpcs_931x_cfg,
-	},
+	{ .compatible = "realtek,rtl8380-pcs", .data = &rtpcs_838x_cfg },
+	{ .compatible = "realtek,rtl8392-pcs", .data = &rtpcs_839x_cfg },
+	{ .compatible = "realtek,rtl9301-pcs", .data = &rtpcs_930x_cfg },
+	{ .compatible = "realtek,rtl9311-pcs", .data = &rtpcs_931x_cfg },
 	{ /* sentinel */ }
 };
 MODULE_DEVICE_TABLE(of, rtpcs_of_match);

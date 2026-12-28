@@ -65,31 +65,67 @@ README).
 
 Ready images are on the [Releases page](https://github.com/kuncy7/openwrt-nss-edma/releases),
 one release per build, tagged `ipq50xx-YYYY.MM.DD` (a second build on the same day
-gets `-2`). The newest three are kept; older ones go away together with their
-kernel module repository, see below.
+gets `-2`). The newest five are kept. Their kernel module repositories stay
+longer, for the newest eight builds, see below.
 
 **Sysupgrade images only.** Flash `openwrt-qualcommax-ipq50xx-<device>-squashfs-sysupgrade.bin`
 over a running OpenWrt, from LuCI or with `sysupgrade`. There is no factory
 image: a board that is not in official OpenWrt needs a plain OpenWrt image
 built from this tree first (Quick start below), and a board that is gets the
 official one. `sha256sums-<group>.txt` next to the images has the checksums.
+The H3C Magic boards (BX54 EU, NX30, NX54, RC3000) are the exception: they are first
+installed from the stock web UI with their `factory` image
+(`…-squashfs-factory-<model>.bin`), which the release carries next to the
+sysupgrade image; the commit that adds each board has the steps.
 
-The Xiaomi Mi Router AX3000T v2 is the exception: its stock U-Boot only boots
-a freshly ubiformatted kernel volume, so it refuses an in-place sysupgrade and
-is installed and upgraded from `openwrt-qualcommax-ipq50xx-xiaomi_mi-router-ax3000t-v2-initramfs-factory.ubi`,
-in the `256m` group's release (steps in the commit that adds the board). That
-image is for installing only: it runs from RAM, so with Wi-Fi up it can run out
-of memory.
+The TP-Link Archer Air R5 v1 is installed from the stock web UI too: *Advanced ->
+System -> Firmware Update* takes
+`openwrt-qualcommax-ipq50xx-tplink_archer-air-r5-v1-squashfs-factory.bin` (tested
+on stock 1.2.2), which the `256m` group's release carries next to the sysupgrade
+image. Back to stock: hold Reset while powering on until the LED is solid red, set
+the PC to 192.168.0.10/24, open http://192.168.0.1 and upload the official TP-Link
+firmware. That recovery page checks the RSA signature, so it refuses OpenWrt
+images.
+
+The Xiaomi Mi Router AX3000T v2 is the exception for the first install: from
+stock it is installed from a RAM-booted initramfs (steps in the commit that adds
+the board; its note that upgrades must also go through the initramfs no longer
+applies). The `256m` group's release carries
+`openwrt-qualcommax-ipq50xx-xiaomi_mi-router-ax3000t-v2-initramfs-factory.ubi`,
+which an installed system can write to boot one without UART; it runs from RAM,
+so with Wi-Fi up it can run out of memory. Once installed, the board upgrades in
+place like the others. Images built before in-place upgrades were allowed
+refuse one: on those, check that `sysupgrade -T` shows only that refusal, then
+run `sysupgrade -F` once with this board's sysupgrade image.
+
+The TP-Link Archer AX55 v1 also gets
+`openwrt-qualcommax-ipq50xx-tplink_archer-ax55-v1-initramfs-factory.ubi`, in the
+`std` group. Units with the RTL8367S-VB switch have no wired network on an image
+without its driver, the official one included, and this build has it. The file
+is a UBI image with one volume, the kernel, and the root filesystem inside it, so
+the boot loader starts it like any installed system and it then runs from RAM:
+nothing it changes is kept. Written from a root shell on stock to the rootfs
+slot that did not boot, with the boot flag switched to it (the steps are in
+https://github.com/kuncy7/openwrt-ax55-v1), it gives a running OpenWrt from which
+the sysupgrade image installs this tree for good. Not tried here on a VB unit;
+our own AX55 has the older RTL8367S.
 
 Every image is built with the whole plane in: `nss-tools-dwmac`, firmware
-12.5-210 (12.2-156 up to `ipq50xx-2026.10.14`), VLAN and PPPoE managers, ath11k with the NSS patches, plus `ip-full`
-and `iperf3` for checking it. Boards come in two groups, because the ath11k and
-NSS memory profiles are a build-time choice for the whole image:
+12.5-210 in the `std` group and 12.2-156 in the `256m` group (12.2-156 in both
+up to `ipq50xx-2026.10.14`, 12.5-210 in both up to `ipq50xx-2026.11.11`), VLAN and PPPoE managers, ath11k with the NSS patches, plus `ip-full`
+and `iperf3` for checking it. There is no LuCI in the images:
+`apk update && apk add luci` installs it, and `apk add luci-app-nss` then adds
+Status -> NSS Offload. Like any package added later, LuCI is gone after a
+sysupgrade and has to be installed again. Boards come in two groups, because
+the NSS firmware version and the NSS memory profile are a build-time choice for
+the whole image (both groups carry the 802.11s mesh offload). ath11k
+picks its own memory profile when a radio probes, from the RAM size (see
+*Memory profiles* under *256 MB boards*), so the same driver serves both groups:
 
 | group | boards | memory profile |
 |---|---|---|
-| `std` | 512 MB and 1 GB boards (the release notes list them) | ath11k 1G, NSS medium |
-| `256m` | Cudy P5, Ruijie RG-MA3063, TP-Link EX511 v2, Xiaomi Mi Router AX3000T v2 | ath11k 256M, NSS low |
+| `std` | 512 MB and 1 GB boards (the release notes list them) | ath11k 512M or 1G by the RAM size (picked at boot), NSS medium |
+| `256m` | Cudy P5 (also the U-Boot mod layout), H3C Magic NX30, H3C Magic RC3000 v1, v2 and v3, Mercusys MR80X v2, Ruijie RG-MA3063, TP-Link Archer Air R5 v1, TP-Link Archer AX53 v2, TP-Link Archer AX58 v2, TP-Link EX511 v2, Xiaomi CR8806 (also CR8808, CR8809, Redmi AX3000), Xiaomi Redmi AX3000 (single rootfs layout), Xiaomi Mi Router AX3000T v2 | ath11k 256M (picked at boot), NSS low |
 
 The exact configuration of each group is in `.github/ci/ipq50xx/` (`common.config`
 + `<group>.config` + `kmods-extra.config`) and, for a given release, in the
@@ -123,7 +159,8 @@ these images is not the official one, so the official `kmods` feed cannot
 serve them (`apk` says "no such package"). After a sysupgrade to a newer
 release, run `apk update` and install the modules again; they come from the
 new release's repository, which the new image already lists. A repository
-stays online as long as its release does.
+stays online for the newest eight builds, three builds longer than its
+release.
 
 ## Quick start
 
@@ -268,20 +305,43 @@ package unset, and gives an image whose 2.4 GHz radio does not come up
 
 ### Firmware: 12.5-210 and 12.2-156
 
-The release images carry `NSS.FW.12.5-210-MP` since 15 October 2026
-(`NSS_FIRMWARE_VERSION_12_5` in `.github/ci/ipq50xx/common.config`); before
-that they carried `NSS.FW.12.2-156-MP.R` (`NSS_FIRMWARE_VERSION_12_2`), the
-newest firmware published for IPQ5018 (May 2025, nine months after 12.5),
-which most measurements in this file were taken on. On the GL-B3000 and the
-Archer AX55 v1 the two carry the same routed, bridged and 802.11s mesh traffic
-at the same speed. The feed defaults to 12.5 as well; a `.config` of your
-own that already names a version keeps it.
+The `std` release images carry `NSS.FW.12.5-210-MP` since 15 October 2026
+(`NSS_FIRMWARE_VERSION_12_5` in `.github/ci/ipq50xx/std.config`). The `256m`
+images carried it from 15 October to `ipq50xx-2026.11.11` and are back on
+`NSS.FW.12.2-156-MP.R` after it (`NSS_FIRMWARE_VERSION_12_2` in
+`.github/ci/ipq50xx/256m.config`): with 12.5-210, some 802.11ac clients (an
+MT7612U USB adapter in the report) leave payload buffers in the firmware round
+after round, a few hundred per minute of download on 5 GHz, which the small
+pool of a 256 MB board cannot afford; 12.2-156 gives them back with the same
+client (kuncy7/openwrt-nss-edma#64, measured on an H3C Magic RC3000 v1 with
+this group's config; not seen with a Wi-Fi 6 client). Before 15 October every image carried
+12.2-156, the newest firmware published for IPQ5018 (May 2025, nine months
+after 12.5), which most measurements in this file were taken on. On the
+GL-B3000 and the Archer AX55 v1 the two carry the same routed, bridged and
+802.11s mesh traffic at the same speed. The feed defaults to 12.5; a `.config`
+of your own that already names a version keeps it.
 
-**Build for the firmware you run.** The two lay out the Wi-Fi peer statistics
-differently (196 against 212 bytes per entry), and `qca-nss-drv` is built for
-one of them: a 12.5 firmware file dropped onto a 12.2 build (or the other way
-round) carries traffic, but the Wi-Fi counters - `ip -s link` of the radio
-interfaces, `iw ... station dump` - stay at zero.
+**One image, either firmware.** The two lay out the Wi-Fi peer statistics
+differently (196 against 212 bytes per entry). `qca-nss-drv` reads the line
+from the version string of the file it loads and hands ath11k each entry in
+one layout (feed patches `0151` and `0152`, `nss-extra/ath11k/999-9973`), so
+this is not a build-time matter any more; the counters a 12.2 firmware does
+not report read 0.
+
+The images carry both files, `/lib/firmware/qca-nss0-retail-12.5.bin` and
+`-12.2.bin` (`NSS_FIRMWARE_IPQ50XX_BOTH` of the `nss-firmware` package, on by
+default; 0.8 MB each), and `qca-nss0-retail.bin` is a link to the one the
+image was built for. `nss.general.firmware` (`auto`, `12.5`, `12.2`) names the
+one the core boots. Unset or `auto` is 12.2 on a board with less than 384 MB
+of RAM and the build's own everywhere else. The service writes it to the
+`firmware` parameter of `qca-nss-drv` before the first port is armed, and the
+driver then loads `qca-nss0-retail-<line>.bin` and logs the version it found
+in the file (`/sys/module/qca_nss_drv/parameters/firmware_line`: 1205 or
+1202); a change takes a reboot:
+
+```
+uci set nss.general.firmware='12.2'; uci commit nss; reboot
+```
 
 - **12.5-210-MP** runs: on a GL-B3000 it brought both radios up on the
   offload, carried routed and Wi-Fi<->LAN TCP through the firmware and came
@@ -383,43 +443,45 @@ Also on the AN8855 in this mode:
 - Unknown unicast, multicast and broadcast floods include the CPU port, so the
   host sees flooded traffic of every port.
 
+On all three switches, an ordinary frame that a port of a bridge sends to the
+CPU also arrives in the bridge's VLAN, and the bridge files it under the first
+of its ports that forwards. Unicast does not suffer, since the switch forwards
+between its own ports by its own FDB, but IGMP/MLD snooping does: a membership
+report from one port is registered on another, and the group's traffic then
+misses the port that asked for it (measured on the QCA8337, VLAN-aware bridges
+included, [#48](https://github.com/kuncy7/openwrt-nss-edma/issues/48)). Leave
+`igmp_snooping` off on bridges over switch ports, as OpenWrt does by default;
+multicast is then flooded to every port of the bridge.
+
 A board whose switch is driven by `qca8k`, `rtl8365mb` or `an8855` gets the
 `dsa` topology on first boot, and **nothing about the wiring is configured**: the
 switch stays with its driver, so ports, CPU port and VLANs are the kernel's,
 and the rest is read off the board at every boot - the GMACs from the nodes
 their netdevs sit on (`ethernet@39c00000` = GMAC0 = `phys_if 0`,
 `ethernet@39d00000` = GMAC1 = `phys_if 1`), the trunk as the conduit DSA hangs
-the user ports off, and `fw_mask` from what netifd brought up: the conduit
-plus any GMAC that is not a conduit and is up (a WAN PHY of its own), never a
-second CPU port DSA does not use or a GMAC nothing configured.
+the user ports off, and `fw_mask` from what netifd brought up: every CPU port
+DSA gave user ports, plus any GMAC that is not a conduit and is up (a WAN PHY
+of its own), never a second CPU port DSA left idle or a GMAC nothing
+configured.
 `nss-dwmac-probe` prints that view; `trunk`, `trunk_if`, `extra_ports` and
-`fw_mask` in uci still override it if a board needs that. One thing first boot
-does change: a board table that splits the DSA ports across both CPU links
-(the Redmi AX5400, the Cudy P5 and the CMCC PZ-L8 put `lan1`-`lan3` on `eth1`
-and `wan` on `eth0`) is consolidated onto the link that carries most of them,
-because only the armed conduit's ports get a firmware VLAN interface - and on
-the AX5400 the odd link is GMAC0 into switch port 5, whose RX is dead in
-mainline as well (openwrt#24696). The split is read where `board.d` puts it,
-`/etc/board.json` (`network_device.<port>.conduit`, applied by netifd - there
-is no `config device` section for it in `/etc/config/network`), with any such
-section LuCI or an admin added taking precedence; the moved port gets its
-conduit in the section that names it, or in a new one. A port left on the
-other link is not an error, it just stays on the host path; the service says
-which ports and where in the log at boot. An even split is left alone: nothing
-on the board says which link works.
+`fw_mask` in uci still override it if a board needs that. First boot changes
+nothing about the wiring either: a board table that splits the DSA ports
+across both CPU links (the Redmi AX5400, the Cudy P5, the CMCC PZ-L8 and the
+CR880x put `lan1`-`lan3` on `eth1` and `wan` on `eth0`) is kept exactly as
+`board.d` and netifd made it, and both links carry firmware traffic -
+`fw_mask` derives `0x3`, and `tag_8021q` hands a port's VLAN to its own CPU
+port alone, so neither link floods into the other.
 
-A board of these three set up on the `dsa` topology before 21 September 2026
-kept the split - the first-boot script read only `/etc/config/network` then,
-found no conduit there and moved nothing, so `wan` stayed on `eth0` and off
-the firmware. First boot does not run again on its own; the fix by hand is
-what the script now writes (if `uci show network | grep "name='wan'"` already
-finds a `config device` for `wan` - a MAC override, say - set the conduit in
-that one instead; two sections for one device do not mix):
+Builds before 10 November 2026 consolidated such a split on first boot: every
+port was moved onto the link carrying most of them (`wan` to `eth1` on these
+four boards), because the plane armed one conduit only and a port on the other
+link stayed on the host path. A board first set up by one of those builds
+still has that move in `/etc/config/network`, and first boot does not run
+again on its own - undo it by hand to get the split back:
 
 ```
-uci add network device
-uci set network.@device[-1].name='wan'
-uci set network.@device[-1].conduit='eth1'
+uci show network | grep "name='wan'"       # the section the script wrote
+uci -q delete network.@device[1].conduit   # board.d's eth0 applies again
 uci commit network
 reboot
 ```
@@ -507,12 +569,32 @@ topology alone.
 | `fabric` | `qca8337` | which switch the trunk goes through: `qca8337` (unbind `qca8k`, re-arm with `qca8337-nss`), `rtl8367s` (an RTL8367S-VB: unbind `rtl8365mb`, re-arm with `rtl8367s-nss` - the Archer AX55 v1), or `none` on a board with no switch, or one whose DSA driver stays bound (EX511 v2): skips the unbind and the fabric module. |
 | `switch_dev` | `90000.mdio-1:11` | the switch's MDIO device, unbound from its DSA driver before the re-arm. `90000.mdio-1:18` on the I-O DATA WN-DAX3000GR and the Elecom WRC-X3000GS2 / GST2; `90000.mdio-1:1d` (address 29) for the RTL8367S on the Archer AX55 v1. |
 | `switch_args` | *(empty)* | further fabric module parameters, passed verbatim. `qca8337-nss`: `cpu_port=`, `ports=`, `wake_phys=`, `bus_via=`; `rtl8367s-nss`: `trunk_port=`, `ports=`, `phys=`, `force_val=`, `pvids=` (its defaults are the AX55 wiring). |
-| `meminfo` | *(empty; GMAC1's rings in SDRAM on the Redmi AX5400, MR5500, MX5500, and AX6000)* | where the firmware keeps the GMAC descriptor rings, written to `qca-nss-drv`'s `meminfo_user_config` before the core boots, e.g. `<0, gmac_tx_desc_1, SDRAM>, <0, gmac_rx_desc_1, SDRAM>`. With GMAC1's rings in the default `UTCM_SHARED` the port never starts on those four boards (`rs=0 ts=0`, `rx_fw=0`) - worth trying on any other board with that symptom. `default` keeps the firmware's placement on them. `grep gmac /sys/kernel/debug/qca-nss-drv/meminfo/core0` shows where they ended up. |
+| `meminfo` | *(empty; GMAC1's rings in SDRAM on the Redmi AX5400, MR5500, MX5500, AX6000, and H3C Magic NX54)* | where the firmware keeps the GMAC descriptor rings, written to `qca-nss-drv`'s `meminfo_user_config` before the core boots, e.g. `<0, gmac_tx_desc_1, SDRAM>, <0, gmac_rx_desc_1, SDRAM>`. With GMAC1's rings in the default `UTCM_SHARED` the port never starts on those five boards (`rs=0 ts=0`, `rx_fw=0`) - worth trying on any other board with that symptom. `default` keeps the firmware's placement on them. `grep gmac /sys/kernel/debug/qca-nss-drv/meminfo/core0` shows where they ended up. |
 | `fw_csum` | *(unset = off)* | `1` lets the firmware compute TX checksums and segment TSO frames for traffic the router itself sends (the glue's `fw_csum` parameter); forwarded traffic never uses either. The service writes it before any port starts, so it applies from boot. Set by hand afterwards (`/sys/module/qca_dwmac_nss/parameters/fw_csum`) it needs the GMAC's netdev taken down and up, and that closes every DSA port on it until each is brought up again. DSA ports keep the offload features they copied from the conduit when they were created, so through a switch port only the checksum is offloaded (seen on an Archer AX55: the conduit shows TSO, its ports do not); TSO needs a GMAC that is a netdev of its own. |
 | `fw_logbuf` | `256` | firmware log ring size, read at `/sys/kernel/debug/qca-nss-drv/logs` |
+| `udp_denied_ports`, `tcp_denied_ports` | *(empty)* | ports ECM does not accelerate: a connection whose source or destination port is listed stays on the Linux path, IPv4 and IPv6 alike - for traffic that software on the router has to see packet by packet (`tc`, eBPF). Lists, e.g. `uci add_list nss.general.udp_denied_ports='53'`; single ports only, at most 32 per protocol. Applied whenever ECM comes up and by `/etc/init.d/nss reload`, which also drops the existing acceleration rules (not the connections) so the change takes effect at once. |
 
 There is no runtime detach. `/etc/init.d/nss stop` prints how to disable the
 plane across reboots; returning to the host path needs a reboot.
+
+### CPU clock
+
+The A53 cores run at 1008 MHz when idle and go up to 1296 MHz under load
+(`schedutil`; patches 0973-0975). 1296 MHz is above the rated 1008 MHz, at the
+same fixed 1.1 V, since these boards have no CPU regulator. Most chips hold it,
+but one IPQ5000 (a Redmi AX3000) corrupted memory and reset under load at
+1296 MHz and ran clean at 1008 MHz (kuncy7/openwrt-nss-edma#78). Traffic the
+NSS firmware forwards does not need the higher clock; it helps what the host
+itself does, such as WireGuard. To keep the cores at 1008 MHz:
+
+```
+uci set pbuf.opt.scaling_max_freq='1008000'
+uci commit pbuf
+reboot
+```
+
+`qca-nss-pbuf` writes it to every core at boot (late in the boot, `START=95`),
+and `cat /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq` shows it.
 
 ### Checking that it works
 
@@ -627,7 +709,7 @@ The board side is small. The parts, in order of effort:
    offloaded, see its notes below).
    Straight from the DTS, untested on the trunk: Linksys MX5500 and MR5500,
    Zyxel SCR50AXE, CMCC PZ-L8, I-O DATA WN-DAX3000GR, Elecom WRC-X3000GS2 /
-   GST2, Yuncore AX830 and AX850, AVM FRITZ!Box 4050. On those the settings apply themselves on
+   GST2, Yuncore AX830 and AX850, Lite-On WPX8324, AVM FRITZ!Box 4050. On those the settings apply themselves on
    first boot. Anything else logs a line telling you to set them by hand.
 
    The `dsa` topology needs no table entry. Besides the GL-B3000 it has run
@@ -731,7 +813,7 @@ Legend: ✅ offloaded & validated ·
 | L2 between LAN ports | ✅ | in the switch fabric (same VLAN), never reaches the SoC |
 | PPPoE | ✅ | Kernel patch `0961` gained the lockless `__ppp_hold_channels()` / `__ppp_is_multilink()` that ECM's deadlock fix needs, `kmod-qca-nss-drv-pppoe` is selected, and `nss-dwmac-up` **loads it** after the arm - without the manager in memory ECM tracks the PPPoE flows, marks every rule invalid and the WAN silently stays on the host path (measured: 0 rules, 22k exceptions in 20 s; the same silent failure AugustoAmaral hit before the package was selected at all, ~950 Mbit/s at 84-95 % idle on an AX6000 once it was in). Measured here on the `dsa` topology with the ISP's VLAN on the WAN port (`wan.35`, PPPoE server on the bench): rules created, 120k-157k firmware hits per 15-20 s, 0-65 exceptions, 2 % CPU, at the 100 Mbit/s ceiling of the bench client. On the trunk topology LS3434 runs it as `eth0.35` with `vtu='...;35:6t,2t'` (#154, #156): 890-950 down / 310 up at 1-5 % CPU. |
 | Wi-Fi (wifili) | ✅ | both radios; 734/447 Mbit/s over 5 GHz through the router, host ~90 % idle. Needs the core-clock fix - see below |
-| 802.11s mesh | ✅ | `std` group only; encap/decap and the path tables in the firmware, open and SAE. See "Mesh" below |
+| 802.11s mesh | ✅ | Both groups; encap/decap and the path tables in the firmware, open and SAE. See "Mesh" below |
 | SQM / NSS qdiscs | ✅ | `dsa` topology: `sqm-scripts-nss` shapes the WAN flows in a lane on the conduit (`eth0`), the other ports' traffic passes unshaped; nsstbl + nssfq_codel in the firmware both ways (IGS for ingress). Measured on the GL-B3000: 91/91 Mbit/s at a 100/100 limit, 18/45 at 20/50, ~3 ms ping under load, host 97 % idle. See "SQM" below |
 | Multicast through ECM | ⬜ | built off on ipq50xx until it is measured with the DSA port nodes; the feed reads the bridge MDB now, `qca-mcs` is gone |
 | MAP-T / DS-Lite | 🟨 | `kmod-nat46` staging from the base; untested here |
@@ -839,7 +921,7 @@ larger (2092 B) than the data frame size the host advertises (2048 B).
 
 ### Mesh (802.11s)
 
-The `std` images are built with the ath11k NSS mesh offload
+The images of both groups are built with the ath11k NSS mesh offload
 (`ATH11K_NSS_MESH_SUPPORT`, which pulls in `kmod-qca-nss-drv-wifi-meshmgr`):
 the firmware encapsulates and decapsulates the mesh frames and keeps the path
 and proxy tables, so a mesh backhaul - a second router as a satellite with the
@@ -851,8 +933,11 @@ radio firmware on either side (the mesh makes its peerings again and carries
 traffic within seconds, see the fixes below; measured with `wpad-mesh-mbedtls`
 managing the peerings, open and SAE). Not tried: more than one hop, 2.4 GHz,
 a peer that is not offloaded, a firmware crash with an open mesh run by the
-kernel's own peering (`wpad-basic-mbedtls`). The `256m` images are built without
-it: the mesh costs memory those boards do not have to spare.
+kernel's own peering (`wpad-basic-mbedtls`). On the `256m` group's boards the support
+alone costs no measurable memory and an active mesh with one peer about 1.6 MB
+(measured on a GL-B3000 limited to 256 MB, firmware 12.2, 2026-11-23); before
+2026-11-23 the `256m` images were built without it, and a mesh interface kept
+from a `std` image took its whole radio down there.
 
 An open mesh works with the image as it is. An encrypted mesh (SAE) needs the
 full mesh-capable `wpad`, which the image does not carry - it keeps
@@ -902,6 +987,13 @@ What it needed, in this branch:
   (`nss-extra/mesh/999-992`), without which the firmware's empty path table
   never gets the paths back.
 
+## Cudy P5 U-Boot mod layout
+
+The stock layout has two 36 MiB firmware slots. The `cudy_p5-ubootmod`
+image uses one 120.25 MiB rootfs and needs the custom U-Boot. Convert the
+layout in U-Boot recovery before installing the matching image.
+See the [installation guide](https://github.com/MayorBug/ubootP5webui/blob/main/INSTALL.md).
+
 ## 256 MB boards
 
 Four IPQ5018 boards on this branch have 256 MB - the TP-Link EX511 v2
@@ -921,55 +1013,73 @@ OOM-killed the AP daemon on a single iperf3 run. What it needed, all in the bran
   n2h_wifi_pool_buf=0`, gated on `qcom,ipq5018` in the device tree's
   compatible list). The profile shipped before was QSDK's IPQ807x
   `ap-ac02` one with two digits transposed; its 4096-buffer Wi-Fi pool is
-  what produced the OOM. The script ships with `kmod-ath11k` on every
-  qualcommax target and picks the profile from `MemTotal` alone, so a
-  256 MB IPQ807x or IPQ60xx board keeps those earlier values. The counts
-  matter more than they look: every payload the firmware holds is
-  `alloc_skb(1984 + 64)` on the host, and on 64-bit that is 2368 bytes
-  with `skb_shared_info`, which kmalloc rounds up to 4096 - twice what
-  the 32-bit stock kernel pays per buffer. Watch `drv_nss_skb_count` in
-  `/sys/kernel/debug/qca-nss-drv/stats/drv` (~3250 idle, ~4500 after a
-  load run), not `Slab`.
+  what produced the OOM. `n2h_wifi_pool_buf=0` means the pool is left
+  unset: the driver takes 32 to 131072 and refuses a 0 before it reaches
+  the firmware, so the script does not write it. The script ships with
+  `kmod-ath11k` on every qualcommax target and picks the profile from
+  `MemTotal` alone, so a 256 MB IPQ807x or IPQ60xx board keeps those
+  earlier values. The counts matter more than they look: every payload the
+  firmware holds is `alloc_skb(1984 + 64)` on the host, and on 64-bit that
+  is 2368 bytes with `skb_shared_info`, which kmalloc rounds up to 4096 -
+  twice what the 32-bit stock kernel pays per buffer. Watch
+  `drv_nss_skb_count` in `/sys/kernel/debug/qca-nss-drv/stats/drv` (~3250
+  idle, ~4500 after a load run), not `Slab`.
 - **`coherent_pool=512K`** in the board DTS instead of the 2M every other
   board passes - only safe together with patch `0828` below. 2M costs
   three pools of 2 MiB, one of which doubles itself: 8 MiB.
-- **Memory profiles.** `NSS_MEM_PROFILE_LOW` (anything else hands the
-  firmware an 8192-entry empty-buffer pool: 35 MB of kmalloc-4k before the
-  first packet) and `ATH11K_MEM_PROFILE_256M`. The 256M choice used to be a
-  dead symbol - nothing in the ath11k patches branched on it, so it gave
-  the *largest* rings; it now means the 512M profile plus smaller RXDMA
-  rings (`DP_RXDMA_BUF_RING_SIZE` 512, which also sizes the NSS Wi-Fi RX
-  descriptor pool), and 512M/1G builds are untouched by that. Both Kconfig
-  choices default to these values in a single-device build of a board named
-  in their conditions, so no menuconfig visit is needed there. Two things
-  about that are easy to get wrong, and both cost real memory silently:
+- **Memory profiles.** ath11k picks its host memory profile - the data path
+  ring sizes and whether the rx descriptor carries the rx header TLV - when
+  a radio probes (`nss-extra/ath11k/999-998`), from the RAM the kernel
+  manages: below 384 MB the 256M profile, the 512M one with smaller RXDMA
+  rings (`DP_RXDMA_BUF_RING_SIZE` 512, 1024 on the QCN6122) and a smaller
+  RX descriptor pool for the NSS Wi-Fi datapath; below 768 MB the 512M
+  profile; otherwise 1G. The log says which, once per radio (here a
+  GL-B3000 with 512 MB):
 
-  - The default keys on the **profile** symbol
-    (`CONFIG_TARGET_qualcommax_ipq50xx_DEVICE_tplink_ex511-v2=y`), not on
-    the per-device checkbox of a multi-device image
-    (`CONFIG_TARGET_DEVICE_...`). A multi-device image shares one profile
-    across all its boards, so the defaults deliberately leave it alone: an
-    image that includes a 256 MB board next to 512 MB ones has to pick LOW
-    / 256M itself, and its other members then pay for it in Wi-Fi RX
-    descriptors and connection-table size.
-  - `ATH11K_MEM_PROFILE_256M` lives in `package/kernel/mac80211/ath.mk`,
-    which the package Makefile pulls in with `include`. The metadata scan
-    keys on the package's own `Makefile`, so editing `ath.mk` does **not**
-    invalidate `tmp/info/.packageinfo-kernel_mac80211`: `make defconfig`
-    then rebuilds `tmp/.packageinfo` from the stale cache, the new
-    `default ... if ...` line never reaches Kconfig, and the old profile is
-    selected with nothing in the output to say so. `rm -rf tmp/info` before
-    `make prepare-tmpinfo` after touching any included `.mk`, and check
-    that the cache file is newer than the file you edited.
-    `NSS_MEM_PROFILE_LOW` is not in this tree at all - it is a choice in
-    the `qca-nss-drv` package of the feed, so a board has to be named in
-    both places - the EX511 v2 and the Cudy P5 are, in both; the AX3000T v2
-    is named here and in kuncy7/nss-packages#4, which is not merged yet. The
-    firmware version
-  (`NSS_FIRMWARE_VERSION_12_2`) is the feed's default on ipq50xx; the release
-  images carry 12.5 since 15 October 2026, which has not been run on a 256 MB
-  board yet. `qcom,ath11k-fw-memory-mode = <2>` on both radios is in
-  the DTS.
+  ```
+  ath11k c000000.wifi: memory profile 512M (from the RAM size, 413 MB), rx descriptor without the rx header TLV
+  ```
+
+  The `mem_profile` module parameter overrides the choice (1 1G, 2 512M,
+  3 256M; 0, the default, picks from the RAM size). The 512M profile
+  leaves the rx header TLV out of the rx descriptor. Until 2026-11-24 it
+  was only reached with the parameter, because the PCIe radios had not
+  run with it; it has since run on the IPQ5018, QCN6122 and QCN9074
+  radios, and a 512 MB board now gets it on its own. `1g` brings the old
+  choice back. The Q6 image has to be the one this tree ships
+  (`ath11k-firmware-ipq5018-qcn6122`, see *Firmware* above). In uci it is `nss.general.mem_profile`
+  (`auto`, `1g`, `512m`, `256m`; unset is `auto`), read at boot: ath11k
+  takes the parameter when a radio probes, so the service writes it to
+  `/sys/module/ath11k/parameters/mem_profile` between `modprobe ath11k`
+  and `modprobe ath11k_ahb` (`nss_ath11k_mem_profile` in
+  `/lib/nss/functions.sh`), and a change needs a reboot. Measured on a GL-B3000 (512 MB, NSS medium, both
+  radios, 180 s after boot): about 40 MB more free memory with 512M and
+  70 MB with 256M than with 1G. `ATH11K_NSS_MEM_PROFILE_256M` is still a
+  build option (off in the releases): on top of the 256M profile it
+  shrinks the host TX and CE allocations of IPQ5018 and QCN6122 radios
+  under the NSS offload.
+
+  `qca-nss-drv` picks its profile at run time as well (feed patch `0153`):
+  low when the kernel manages less than 384 MB, the build's profile
+  (`NSS_MEM_PROFILE_MEDIUM` in the release groups' `std`, `_LOW` in `256m`)
+  otherwise, or what its `mem_profile` parameter says (1 high, 2 medium,
+  3 low). Low matters on a 256 MB board: anything else hands the firmware
+  an 8192-entry empty-buffer pool, 35 MB of kmalloc-4k before the first
+  packet. The driver logs the choice when it boots the core:
+
+  ```
+  nss_driver: memory profile medium (the build's default, 413 MB): 2048 connections per IP family, 4096 in all
+  ```
+
+  `nss.general.mem_profile` covers both drivers: `256m` is low here,
+  `512m` and `1g` medium. An image built medium therefore no longer has to
+  be rebuilt for a 256 MB board, and a multi-device image that includes
+  one does not make its 512 MB members pay in connection-table size. The
+  same holds for the firmware: `nss.general.firmware=auto` boots 12.2-156
+  below 384 MB (12.5-210 keeps payload buffers with some 802.11ac clients,
+  see *Firmware*). The `256m` release group still exists for its board
+  list and for the build defaults (12.2-156, low).
+  `qcom,ath11k-fw-memory-mode = <2>` on both radios is in the DTS.
 
 Result: ~850 / ~740 Mbit/s on 5 GHz with 4 streams (stock: 843 / 906),
 0 OOM, 20 MB available after the run against 3 MB before. Not done:
@@ -998,9 +1108,12 @@ Measured with iperf3 `-P 8` between a phone and a wired host behind a
 1 GbE switch: 6 GHz and 5 GHz (both 160 MHz) plateau at 920-960 Mbit/s
 each way, the 1 GbE ceiling, with short dips (open) and the CPU
 92-98 % idle (6 GHz without NSS: ~250 down, 350-400 up, both cores
-saturated). 2.5G on `lan1` has not been tried. Unlike the AX6000 with
-the same QCA8081 on GMAC1, `lan1` runs with its rings in the default
-`UTCM_SHARED`.
+saturated). `lan1` also links at 2.5G on the firmware path: with a
+wired host behind it, forwarded 5 GHz Wi-Fi <-> `lan1` reached
+2.1 Gbit/s down to a 3-stream client and 1.5-1.77 Gbit/s down to a
+2-stream phone, the CPU at least 62 % idle and `lan1` 99.7 % / 100 %
+offloaded. Unlike the AX6000 with the same QCA8081 on GMAC1, `lan1`
+runs with its rings in the default `UTCM_SHARED`; those runs used it.
 
 The stock `bootipq` loader boots the active slot (`rootfs`, chosen by
 BOOTCONFIG) and increments `boot_count` before every boot from flash;

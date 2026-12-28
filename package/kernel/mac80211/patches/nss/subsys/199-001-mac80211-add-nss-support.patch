@@ -92,12 +92,12 @@ index 290e47b..f1e6fc1 100644
   *	BlockAck frames.
 + * @IEEE80211_HW_SUPPORTS_NSS_OFFLOAD: Hardware/driver supports NSS offload
   *
-  * @NUM_IEEE80211_HW_FLAGS: number of hardware flags, used for sizing arrays
-  */
+  * @IEEE80211_HW_DEFERRED_AIRTIME_REPORT: The driver reports the TX airtime
+  *	of a station with ieee80211_sta_register_airtime() some time after
 @@ -3135,6 +3163,7 @@ enum ieee80211_hw_flags {
- 	IEEE80211_HW_HANDLES_QUIET_CSA,
- 	IEEE80211_HW_STRICT,
  	IEEE80211_HW_SUPPORTS_NDP_BLOCKACK,
+ 	IEEE80211_HW_DEFERRED_AIRTIME_REPORT,
+ 	IEEE80211_HW_AP_REMOVAL_BEACON_HOLD,
 +	IEEE80211_HW_SUPPORTS_NSS_OFFLOAD,
  
  	/* keep last, obviously */
@@ -191,9 +191,9 @@ index 622d710..aaa4089 100644
 --- a/net/mac80211/debugfs.c
 +++ b/net/mac80211/debugfs.c
 @@ -483,6 +483,7 @@ static const char *hw_flag_names[] = {
- 	FLAG(HANDLES_QUIET_CSA),
- 	FLAG(STRICT),
  	FLAG(SUPPORTS_NDP_BLOCKACK),
+ 	FLAG(DEFERRED_AIRTIME_REPORT),
+ 	FLAG(AP_REMOVAL_BEACON_HOLD),
 +	FLAG(SUPPORTS_NSS_OFFLOAD),
  #undef FLAG
  };
@@ -236,9 +236,9 @@ index 71cccd0..cbd4c8e 100644
  				       u64 changed);
 +void ieee80211_nss_bss_info_change_notify(struct ieee80211_sub_if_data *sdata,
 +					  u64 changed);
+ void ieee80211_link_set_tx_blocked(struct ieee80211_link_data *link,
+ 				   bool blocked);
  void ieee80211_configure_filter(struct ieee80211_local *local);
- u64 ieee80211_reset_erp_info(struct ieee80211_sub_if_data *sdata);
- 
 diff --git a/net/mac80211/iface.c b/net/mac80211/iface.c
 index 58cb4d9..f79e9af 100644
 --- a/net/mac80211/iface.c
@@ -275,10 +275,10 @@ index f9324fc..1338948 100644
  u64 ieee80211_reset_erp_info(struct ieee80211_sub_if_data *sdata)
  {
  	sdata->vif.bss_conf.use_cts_prot = false;
-@@ -886,12 +897,6 @@ struct ieee80211_hw *ieee80211_alloc_hw_nm(size_t priv_data_len,
- 			   NL80211_FEATURE_USERSPACE_MPM |
+@@ -893,12 +904,6 @@ struct ieee80211_hw *ieee80211_alloc_hw_nm(size_t priv_data_len,
  			   NL80211_FEATURE_FULL_AP_CLIENT_STATE;
  	wiphy_ext_feature_set(wiphy, NL80211_EXT_FEATURE_FILS_STA);
+ 	wiphy_ext_feature_set(wiphy, NL80211_EXT_FEATURE_EPCS_STA_RESP);
 -	wiphy_ext_feature_set(wiphy,
 -			      NL80211_EXT_FEATURE_CONTROL_PORT_OVER_NL80211);
 -	wiphy_ext_feature_set(wiphy,

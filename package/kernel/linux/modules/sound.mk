@@ -54,7 +54,6 @@ define KernelPackage/sound-core
 	CONFIG_SND_VIRMIDI \
 	CONFIG_SND_SEQ_DUMMY \
 	CONFIG_SND_SEQUENCER_OSS=y \
-	CONFIG_HOSTAUDIO \
 	CONFIG_SND_PCM_OSS \
 	CONFIG_SND_MIXER_OSS \
 	CONFIG_SOUND_OSS_CORE_PRECLAIM=y \
@@ -68,7 +67,7 @@ define KernelPackage/sound-core/uml
   FILES:= \
 	$(LINUX_DIR)/sound/soundcore.ko \
 	$(LINUX_DIR)/arch/um/drivers/hostaudio.ko
-  AUTOLOAD+=$(call AutoLoad,30,soundcore hostaudio)
+  AUTOLOAD:=$(call AutoLoad,30,soundcore hostaudio)
 endef
 
 define KernelPackage/sound-core/description
@@ -80,7 +79,7 @@ $(eval $(call KernelPackage,sound-core))
 
 define AddDepends/sound
   SUBMENU:=$(SOUND_MENU)
-  DEPENDS+=kmod-sound-core $(1) @!TARGET_uml
+  DEPENDS+=+kmod-sound-core $(1) @!TARGET_uml
 endef
 
 
@@ -224,7 +223,7 @@ define KernelPackage/sound-soc-imx
 	$(LINUX_DIR)/sound/soc/fsl/snd-soc-imx-audmux.ko \
 	$(LINUX_DIR)/sound/soc/fsl/snd-soc-fsl-ssi.ko \
 	$(LINUX_DIR)/sound/soc/fsl/imx-pcm-dma.ko
-  AUTOLOAD:=$(call AutoLoad,56,snd-soc-imx-audmux snd-soc-fsl-ssi snd-soc-imx-pcm)
+  AUTOLOAD:=$(call AutoLoad,56,snd-soc-imx-audmux snd-soc-fsl-ssi imx-pcm-dma)
   DEPENDS:=@TARGET_imx +kmod-sound-soc-core
   $(call AddDepends/sound)
 endef
@@ -268,6 +267,40 @@ define KernelPackage/sound-soc-mt7986-wm8960/description
 endef
 
 $(eval $(call KernelPackage,sound-soc-mt7986-wm8960))
+
+
+define KernelPackage/sound-soc-an7581
+  TITLE:=Airoha AN7581 audio support
+  KCONFIG:=CONFIG_SND_SOC_AN7581
+  FILES:= \
+	$(LINUX_DIR)/sound/soc/mediatek/common/snd-soc-mtk-common.ko \
+	$(LINUX_DIR)/sound/soc/mediatek/an7581/snd-soc-an7581-afe.ko
+  AUTOLOAD:=$(call AutoLoad,56,snd-soc-mtk-common snd-soc-an7581-afe)
+  DEPENDS:=@TARGET_airoha_an7581 +kmod-sound-soc-core
+  $(call AddDepends/sound)
+endef
+
+define KernelPackage/sound-soc-an7581/description
+ Support for audio on systems using the Airoha AN7581 SoC.
+endef
+
+$(eval $(call KernelPackage,sound-soc-an7581))
+
+
+define KernelPackage/sound-soc-an7581-wm8960
+  TITLE:=Airoha AN7581 audio support (Wolfson Audio WM8960 codec)
+  KCONFIG:=CONFIG_SND_SOC_AN7581_WM8960
+  FILES:=$(LINUX_DIR)/sound/soc/mediatek/an7581/an7581-wm8960.ko
+  AUTOLOAD:=$(call AutoLoad,57,an7581-wm8960)
+  DEPENDS:=@TARGET_airoha_an7581 +kmod-sound-soc-wm8960 +kmod-sound-soc-an7581
+  $(call AddDepends/sound)
+endef
+
+define KernelPackage/sound-soc-an7581-wm8960/description
+ Support for use of the Wolfson Audio WM8960 codec with the Airoha AN7581 SoC.
+endef
+
+$(eval $(call KernelPackage,sound-soc-an7581-wm8960))
 
 
 define KernelPackage/sound-soc-imx-sgtl5000
@@ -746,7 +779,7 @@ define KernelPackage/sound-soc-hdmi-codec
   HIDDEN:=1
   KCONFIG:=CONFIG_SND_SOC_HDMI_CODEC
   FILES:=$(LINUX_DIR)/sound/soc/codecs/snd-soc-hdmi-codec.ko
-  DEPENDS:=+kmod-sound-soc-core
+  DEPENDS:=+kmod-sound-soc-core +kmod-hdmi
   AUTOLOAD:=$(call AutoProbe,snd-soc-hdmi-codec)
   $(call AddDepends/sound)
 endef
@@ -764,3 +797,29 @@ define KernelPackage/sound-soc-es8316
 endef
 
 $(eval $(call KernelPackage,sound-soc-es8316))
+
+
+define KernelPackage/sound-soc-es8328
+  TITLE:=Everest Semi ES8328/ES8388 I2C codec support
+  KCONFIG:=CONFIG_SND_SOC_ES8328_I2C
+  FILES:= \
+	$(LINUX_DIR)/sound/soc/codecs/snd-soc-es8328.ko \
+	$(LINUX_DIR)/sound/soc/codecs/snd-soc-es8328-i2c.ko
+  DEPENDS:=+kmod-sound-soc-core +kmod-regmap-i2c
+  AUTOLOAD:=$(call AutoProbe,snd-soc-es8328-i2c)
+  $(call AddDepends/sound)
+endef
+
+$(eval $(call KernelPackage,sound-soc-es8328))
+
+
+define KernelPackage/sound-soc-simple-amplifier
+  TITLE:=ASoC simple amplifier support
+  KCONFIG:=CONFIG_SND_SOC_SIMPLE_AMPLIFIER
+  FILES:=$(LINUX_DIR)/sound/soc/codecs/snd-soc-simple-amplifier.ko
+  DEPENDS:=+kmod-sound-soc-core
+  AUTOLOAD:=$(call AutoProbe,snd-soc-simple-amplifier)
+  $(call AddDepends/sound)
+endef
+
+$(eval $(call KernelPackage,sound-soc-simple-amplifier))

@@ -5,9 +5,14 @@ name: Build ipq50xx
 #   draft release -> build std + build 256m -> kmod repositories (gh-pages) -> publish -> prune
 #
 # Images go to a GitHub release tagged ipq50xx-YYYY.MM.DD. Sysupgrade only: a board is
-# expected to run OpenWrt already. The one exception is the 256m group, which also publishes
-# initramfs-factory.ubi: a board whose boot loader only takes a freshly formatted UBI (Xiaomi
-# AX3000T v2) is installed and upgraded from that image.
+# expected to run OpenWrt already. The exceptions publish initramfs-factory.ubi: the Xiaomi
+# AX3000T v2 in the 256m group, whose first install from stock runs from a RAM-booted
+# initramfs, and the TP-Link Archer AX55 v1 in the std group, whose units with the
+# RTL8367S-VB switch have no wired network on an image without its driver. An image of this
+# build written to the inactive UBI slot from a root shell on stock boots one without UART.
+# Upgrades of an installed board are ordinary sysupgrades. The H3C Magic boards (BX54 EU in
+# std, NX30 and RC3000 in 256m) also get their factory images, for the first install from
+# the stock web UI.
 #
 # Kernel modules: a kmod depends on kernel=<version>~<vermagic>, so it can only be installed on
 # an image from the same build. Each build's bin/targets/.../packages/ is therefore published on
@@ -35,7 +40,8 @@ permissions:
 env:
   TARGET: qualcommax/ipq50xx
   RELEASE_PREFIX: ipq50xx
-  KEEP: "3"                      # releases and kmod directories to keep: current and the two before it
+  KEEP_RELEASES: "5"             # releases to keep: the current one and the four before it
+  KEEP_PAGES: "8"                # kmod repository directories on gh-pages (about 12 MB each)
   # What counts as one of these builds when pruning. Anchored, so older releases whose tag also
   # starts with "ipq50xx-" (ipq50xx-b3000-2026.09.07) are never touched.
   TAG_RE: '^ipq50xx-[0-9]{4}\.[0-9]{2}\.[0-9]{2}(-[0-9]+)?$'
@@ -87,7 +93,7 @@ jobs:
             echo "\`apk update && apk add kmod-<name>\` fetches them from this build's own repository,"
             echo "which the image already lists: \`${PAGES_BASE}/${tag}/<group>/packages.adb\`."
             echo "Kernel modules only install on an image from the same build, so a repository stays"
-            echo "online as long as its release does (the newest ${KEEP} builds)."
+            echo "online for the newest ${KEEP_PAGES} builds, past its release (the newest ${KEEP_RELEASES} are kept)."
             echo
             echo "| group | memory | boards |"
             echo "|---|---|---|"
@@ -194,6 +200,19 @@ jobs:
           PY
           ./scripts/diffconfig.sh >"diffconfig-${GROUP}.txt"
 
+      # Source archives rarely change between releases, and the OpenWrt mirrors that git-based
+      # packages are fetched from first can be slow (2026-11-07: ath11k-firmware at ~70 kB/s).
+      # Start from the newest dl/ this group saved, falling back to the other group's.
+      - name: Restore source archives
+        id: dl-restore
+        uses: actions/cache/restore@v6
+        with:
+          path: dl
+          key: dl-ipq50xx-${{ env.GROUP }}-none
+          restore-keys: |
+            dl-ipq50xx-${{ env.GROUP }}-
+            dl-ipq50xx-
+
       # A source that is not on the mirrors is fetched with git, and a stalled clone would hold
       # the step for hours: git gives up on a transfer that stays below 1 kB/s for a minute,
       # every attempt has a time limit, and three failed attempts fail the step instead of
@@ -203,6 +222,10 @@ jobs:
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: 1000
           GIT_HTTP_LOW_SPEED_TIME: 60
+          # scripts/download.pl gives curl only --connect-timeout: a server that accepts the
+          # connection and then stops sending keeps curl waiting until the 20 minute limit,
+          # without trying the next mirror. Abort a transfer below 1 kB/s for 60 s instead.
+          CURL_OPTIONS: --speed-limit 1000 --speed-time 60
         run: |
           set -euo pipefail
           ok=0
@@ -212,12 +235,32 @@ jobs:
               break
             fi
             echo "::warning::download attempt $attempt failed or ran into the 20 minute limit"
+            # download.pl writes to <file>.dl until the transfer is complete: what is left
+            # names the source that hung
+            find dl -maxdepth 1 -name '*.dl' -printf '::warning::unfinished download: %f (%s bytes)\n' || true
             sleep 5
           done
           if [ "$ok" != 1 ]; then
             echo "::error::the sources could not be downloaded in three attempts"
             exit 1
           fi
+
+      # Save dl/ right after the download, so a later build failure does not lose it. The key is
+      # the list of archives: an unchanged list matches the restored entry and nothing is saved.
+      - name: Compute source archive key
+        id: dl-key
+        run: |
+          set -euo pipefail
+          sum=$(find dl/ -maxdepth 1 -type f ! -name '*.dl' ! -name '*.hash' -printf '%f %s\n' | LC_ALL=C sort | sha256sum | cut -c1-16)
+          echo "key=dl-ipq50xx-${GROUP}-${sum}" >>"$GITHUB_OUTPUT"
+          echo "dl/: $(du -sh dl/ | cut -f1), restored from: ${{ steps.dl-restore.outputs.cache-matched-key || 'nothing' }}"
+
+      - name: Save source archives
+        if: steps.dl-key.outputs.key != steps.dl-restore.outputs.cache-matched-key
+        uses: actions/cache/save@v6
+        with:
+          path: dl
+          key: ${{ steps.dl-key.outputs.key }}
 
       # The ccache key covers the toolchain tree and the host compiler; a change there starts
       # from an empty cache (the same scheme as JuliusBairaktaris/Qualcommax_NSS_Builder).
@@ -297,10 +340,23 @@ jobs:
         run: |
           set -euo pipefail
           out="bin/targets/${TARGET}"
-          # initramfs-factory.ubi only where a board needs it to be upgraded at all (256m: Xiaomi)
+          # initramfs-factory.ubi only where a board uses it for its first install: the Xiaomi
+          # AX3000T v2 and the Archer AX55 v1 (RTL8367S-VB units). Other boards build one too
+          # (the Archer AX53/AX58 v2), but install otherwise.
           names=(-name 'openwrt-*-squashfs-sysupgrade.bin'); sums='sysupgrade\.bin'
+          # The H3C Magic boards install from the stock web UI with a factory image (one per
+          # stock model name on the RC3000s), in both groups, and so does the Archer Air R5 v1
+          # (256m).
+          names+=(-o -name 'openwrt-*-h3c_magic-*-squashfs-factory-*.bin')
+          sums+='|h3c_magic-.*-squashfs-factory-.*\.bin'
           if [[ "$GROUP" == 256m ]]; then
-            names+=(-o -name 'openwrt-*-initramfs-factory.ubi'); sums+='|initramfs-factory\.ubi'
+            names+=(-o -name 'openwrt-*-xiaomi_mi-router-ax3000t-v2-initramfs-factory.ubi')
+            sums+='|xiaomi_mi-router-ax3000t-v2-initramfs-factory\.ubi'
+            names+=(-o -name 'openwrt-*-tplink_archer-air-r5-v1-squashfs-factory.bin')
+            sums+='|tplink_archer-air-r5-v1-squashfs-factory\.bin'
+          else
+            names+=(-o -name 'openwrt-*-tplink_archer-ax55-v1-initramfs-factory.ubi')
+            sums+='|tplink_archer-ax55-v1-initramfs-factory\.ubi'
           fi
           mapfile -t assets < <(find "$out" -maxdepth 1 -type f \( "${names[@]}" \))
           grep -E "$sums" "$out/sha256sums" >"sha256sums-${GROUP}.txt"
@@ -366,9 +422,9 @@ jobs:
           for g in std 256m; do
             [[ -f "${TAG}/${g}/packages.adb" ]] || { echo "::error::${TAG}/${g} has no package index"; exit 1; }
           done
-          # keep the newest KEEP build directories; the tag is a date, so name order is time order
+          # keep the newest KEEP_PAGES build directories; the tag is a date, so name order is time order
           mapfile -t dirs < <(find . -maxdepth 1 -type d -printf '%f\n' | grep -E "$TAG_RE" | sort -r)
-          for old in "${dirs[@]:${KEEP}}"; do
+          for old in "${dirs[@]:${KEEP_PAGES}}"; do
             echo "prune $old"
             rm -rf "$old"
           done
@@ -378,9 +434,16 @@ jobs:
             echo "One directory per build of \`${GITHUB_REPOSITORY}\`, one subdirectory per memory group."
             echo "An image lists its own; kernel modules only install on an image from the same build."
             echo
+            # releases are pruned sooner than these directories: link only the ones still kept
+            n=0
             for t in $(find . -maxdepth 1 -type d -printf '%f\n' | grep -E "$TAG_RE" | sort -r); do
-              echo "- ${t}: [std](${t}/std/packages.adb), [256m](${t}/256m/packages.adb)," \
-                "[release](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${t})"
+              n=$((n + 1))
+              if (( n <= KEEP_RELEASES )); then
+                echo "- ${t}: [std](${t}/std/packages.adb), [256m](${t}/256m/packages.adb)," \
+                  "[release](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${t})"
+              else
+                echo "- ${t}: [std](${t}/std/packages.adb), [256m](${t}/256m/packages.adb) (release removed)"
+              fi
             done
           } >index.md
           touch .nojekyll
@@ -420,7 +483,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --exclude-drafts --json tagName,publishedAt \
-            | jq -r --arg re "$TAG_RE" --argjson keep "$KEEP" \
+            | jq -r --arg re "$TAG_RE" --argjson keep "$KEEP_RELEASES" \
                 '[.[] | select(.tagName | test($re))] | sort_by(.publishedAt) | reverse | .[$keep:][] | .tagName' \
             | while read -r old; do
                 echo "delete release $old"

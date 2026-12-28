@@ -41,7 +41,7 @@ else
 
   ifeq ($(TARGET_BUILD),1)
     PATCH_DIR ?= $(CURDIR)/patches$(if $(wildcard ./patches-$(KERNEL_PATCHVER)),-$(KERNEL_PATCHVER))
-    FILES_DIR ?= $(foreach dir,$(wildcard $(CURDIR)/files $(CURDIR)/files-$(KERNEL_PATCHVER)),"$(dir)")
+    FILES_DIR ?= $(wildcard $(CURDIR)/files $(CURDIR)/files-$(KERNEL_PATCHVER))
   endif
   KERNEL_BUILD_DIR ?= $(BUILD_DIR)/linux-$(BOARD)_$(SUBTARGET)
   LINUX_DIR ?= $(KERNEL_BUILD_DIR)/linux-$(LINUX_VERSION)
@@ -132,6 +132,16 @@ KERNEL_NOSTDINC_FLAGS = \
 ifeq ($(call qstrip,$(CONFIG_EXTERNAL_KERNEL_TREE))$(call qstrip,$(CONFIG_KERNEL_GIT_CLONE_URI)),)
   KERNEL_MAKE_FLAGS += \
 	KERNELRELEASE=$(LINUX_VERSION)
+endif
+
+ifdef CONFIG_KERNEL_RUST
+  include $(INCLUDE_DIR)/rust-values.mk
+
+  KERNEL_MAKE_FLAGS += \
+	RUSTC="$(RUSTC)" \
+	BINDGEN="$(STAGING_DIR_HOST)/bin/bindgen" \
+	RUST_LIB_SRC="$(STAGING_DIR_HOST)/lib/rustlib/src/rust/library" \
+	LIBCLANG_PATH="$(RUST_LIBCLANG_PATH)"
 endif
 
 KERNEL_MAKEOPTS = -C $(LINUX_DIR) $(KERNEL_MAKE_FLAGS)

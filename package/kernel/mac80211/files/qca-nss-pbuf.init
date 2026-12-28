@@ -37,7 +37,13 @@ soc_is_ipq5018() {
 }
 
 apply_sysctl() {
-  [ "$(sysctl -n -e dev.nss.general.redirect)" -eq 0 ] && /etc/init.d/qca-nss-ecm start
+  if [ "$enable_nss_offload" -eq 1 ]; then
+    [ "$(sysctl -n -e dev.nss.general.redirect)" -eq 0 ] && /etc/init.d/qca-nss-ecm start
+  else
+    # Wi-Fi on the host path: no payloads to reserve for the firmware's Wi-Fi,
+    # and nss-dwmac-up loads ECM itself.
+    n2h_wifi_pool_buf=0
+  fi
 
   # Running this script multiple times is useless, as extra_pbuf_core0
   # can't be changed if it is allocated, assume it's already been run.
@@ -50,8 +56,13 @@ apply_sysctl() {
 
   sysctl -w dev.nss.n2hcfg.n2h_high_water_core0="$n2h_high_water_core0" > /dev/null 2>&1
 
-  logger -t $NAME "$board - setting dev.nss.n2hcfg.n2h_wifi_pool_buf=$n2h_wifi_pool_buf"
-  sysctl -w dev.nss.n2hcfg.n2h_wifi_pool_buf="$n2h_wifi_pool_buf" > /dev/null 2>&1
+  # 0 leaves the Wi-Fi pool unset: the driver refuses anything below 32 before
+  # it reaches the firmware, so there is nothing to write.
+  if [ "$n2h_wifi_pool_buf" -gt 0 ]; then
+    logger -t $NAME "$board - setting dev.nss.n2hcfg.n2h_wifi_pool_buf=$n2h_wifi_pool_buf"
+    sysctl -w dev.nss.n2hcfg.n2h_wifi_pool_buf="$n2h_wifi_pool_buf" > /dev/null 2>&1 ||
+      logger -t $NAME -p user.warn "dev.nss.n2hcfg.n2h_wifi_pool_buf=$n2h_wifi_pool_buf was refused"
+  fi
 
   logger -t $NAME "$board - setting dev.nss.n2hcfg.n2h_high_water_core0=$n2h_high_water_core0"
   sysctl -w dev.nss.n2hcfg.n2h_high_water_core0="$n2h_high_water_core0" > /dev/null 2>&1
@@ -82,6 +93,31 @@ set_n2h_queue_limit() {
   sysctl -w dev.nss.n2hcfg.n2h_queue_limit_core1="$n2h_queue_limit_core1" > /dev/null 2>&1
 }
 
+# The per-CPU free page lists on a 256 MB board. Linux sizes each CPU's list
+# from the zone's low watermark: with OpenWrt's min_free_kbytes=16384 that is
+# 2560 pages, 10 MiB per CPU, and since 6.16 (c544a952ba61) the early flush
+# that used to trim them no longer triggers on a board this small. Pages
+# parked there are free but count neither in MemFree nor in MemAvailable, and
+# kswapd evicts page cache to keep MemFree above the high watermark while they
+# sit there. Measured on a Xiaomi AX3000T v2 (256 MiB, IPQ5018 + QCN6122), two
+# boots each way at the same throughput: 7-19 MB on the lists, kswapd stealing
+# 700-1100 pages and page cache read back without a cap; about 1 MB and
+# neither with 100, which also left 5 MB more available under Wi-Fi load and
+# 10-16 MB more at idle and after a driver reload. 100 caps each list at
+# managed_pages / 100 / nr_cpus (218 pages there).
+#
+# Only while vm.percpu_pagelist_high_fraction is the kernel's default (0), so a
+# value from sysctl.d stays. The option pcp_high_fraction in /etc/config/pbuf
+# overrides 100; 0 leaves the kernel's default.
+set_pcp_high_fraction() {
+  local pcp_high_fraction
+
+  config_get pcp_high_fraction opt pcp_high_fraction 100
+  [ "$pcp_high_fraction" -gt 0 ] 2> /dev/null || return 0
+  [ "$(sysctl -n -e vm.percpu_pagelist_high_fraction)" = 0 ] || return 0
+  sysctl -w vm.percpu_pagelist_high_fraction="$pcp_high_fraction" > /dev/null 2>&1
+}
+
 apply_nss_config() {
   local auto_scale num_cpus
   local hash_bitmap
@@ -97,7 +133,14 @@ apply_nss_config() {
 
   enable_nss_offload=$(cat /sys/module/ath11k/parameters/nss_offload)
 
-  if [ "$enable_nss_offload" -ne "1" ]; then
+  # With Wi-Fi on the host path an IPQ5018 may still forward its wired ports
+  # in the firmware, which needs its pools sized just the same. nss-dwmac-up
+  # runs this script for that once the firmware is up; the call at boot
+  # (START=95) can come earlier and has nothing to do yet.
+  if [ "$enable_nss_offload" -ne "1" ] && soc_is_ipq5018; then
+    [ -r /sys/kernel/debug/qca-nss-drv/stats/n2h ] || exit 0
+    logger -t $NAME "Wi-Fi is on the host path, sizing the pools for the wired ports"
+  elif [ "$enable_nss_offload" -ne "1" ]; then
     logger -t $NAME -s user.warn "Module parameter 'nss_offload=0'. Skipping applying wifi nss configs"
     exit 1
   fi
@@ -187,9 +230,10 @@ apply_nss_config() {
       #                       back. At 4096 a 256 MiB IPQ5018 with two
       #                       radios OOM-kills the AP daemon on a single
       #                       iperf3 run (Slab +18 MB, MemAvailable 0);
-      #                       2048 was measured to survive it. 0 is what
-      #                       QSDK uses here: the Wi-Fi rings draw from
-      #                       the general pool.
+      #                       2048 was measured to survive it. 0, QSDK's
+      #                       value here, means the pool is not set at
+      #                       all (see apply_sysctl): the firmware keeps
+      #                       its own default.
       #   extra_pbuf_core0    pbuf descriptor pages handed to the firmware
       #                       at init (kzalloc(PAGE_SIZE) each): 757 pages
       #                       at 3100000, 196 at 800000.
@@ -205,6 +249,7 @@ apply_nss_config() {
       else
         extra_pbuf_core0=3100000 n2h_high_water_core0=30258 n2h_wifi_pool_buf=4096 apply_sysctl
       fi
+      set_pcp_high_fraction
       ;;
   esac
 }
@@ -252,9 +297,38 @@ set_scaling_governor() {
   fi
 }
 
+# A ceiling for the CPU clock, in kHz, written to every cpufreq policy:
+# 1008000 keeps an IPQ5018 or IPQ5000 at its rated clock, off the 1296 MHz
+# OPP, for a chip that does not hold 1296 MHz at the fixed 1.1 V
+# (kuncy7/openwrt-nss-edma#78). Unset, the governor uses every OPP.
+set_scaling_max_freq() {
+
+  local max_freq policy
+  config_load pbuf
+  config_get max_freq opt scaling_max_freq
+
+  [ -n "$max_freq" ] || return 0
+  case "$max_freq" in
+    *[!0-9]*)
+      logger -t $NAME -p user.error "scaling_max_freq '$max_freq' is not a number in kHz"
+      return 0
+      ;;
+  esac
+
+  for policy in /sys/devices/system/cpu/cpufreq/policy*; do
+    [ -w "$policy/scaling_max_freq" ] || continue
+    if echo "$max_freq" > "$policy/scaling_max_freq" 2> /dev/null; then
+      logger -t $NAME -p user.notice "CPU clock capped at $(cat "$policy/scaling_max_freq") kHz (${policy##*/})"
+    else
+      logger -t $NAME -p user.error "could not cap ${policy##*/} at $max_freq kHz"
+    fi
+  done
+}
+
 start() {
 
   set_scaling_governor
+  set_scaling_max_freq
   set_stats_disable
   apply_nss_config
 

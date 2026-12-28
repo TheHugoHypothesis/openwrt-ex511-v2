@@ -200,7 +200,7 @@ logger() { :; }
         return subprocess.run(SHELL + ['-c', script], text=True, capture_output=True)
 
     def test_other_board_mount_hook_leaves_ex511_to_validated_helper(self):
-        hook = (BASE / 'lib/preinit/09_mount_misc_ro').read_text()
+        hook = (BASE / 'lib/preinit/09_mount_tp_data').read_text()
         hook = hook.replace('. /lib/functions.sh', '')
         # Fail before touching any real sysfs, UBI device or mount point.
         for board, expected in [('tplink,ex511-v2', ''),
@@ -210,7 +210,7 @@ logger() { :; }
                 script = ('board_name() { echo ' + shlex.quote(board) + '; }\n'
                           'boot_hook_add() { :; }\n'
                           'find_mtd_index() { echo lookup >&2; return 1; }\n')
-                result = subprocess.run(SHELL + ['-c', script + hook + '\nmount_misc_ro'],
+                result = subprocess.run(SHELL + ['-c', script + hook + '\npreinit_mount_tp_data || :'],
                                         text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stderr, expected)

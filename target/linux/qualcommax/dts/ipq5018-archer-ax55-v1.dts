@@ -163,15 +163,7 @@
 		reg = <0>;
 
 		nand-ecc-engine = <&qpic_nand>;
-		/*
-		 * Keep these. The board ships with two NAND chips: an ESMT part
-		 * with a 64-byte OOB area and a GigaDevice part with 128 bytes.
-		 * The TP-Link bootloader and the stock firmware use 4-bit ECC on
-		 * both, while the driver's default picks 8 bits from a 128-byte
-		 * OOB - the flash then reads as ECC errors and the bootloader
-		 * cannot load what sysupgrade writes.
-		 */
-		nand-ecc-strength = <4>;
+		nand-ecc-strength = <4>; /* Vendor use ECC4 on both ESMT (64B OOB) and GigaDevice (128B OOB) flash */
 		nand-ecc-step-size = <512>;
 		nand-bus-width = <8>;
 
@@ -471,7 +463,7 @@
 
 	qcom,rproc = <&q6v5_wcss>;
 	qcom,ath11k-fw-memory-mode = <1>;
-	qcom,ath11k-calibration-variant = "TP-Link-Archer-AX55-v1";
+	qcom,calibration-variant = "TP-Link-Archer-AX55-v1";
 };
 
 &wifi1 {
@@ -479,7 +471,7 @@
 
 	qcom,rproc = <&q6v5_wcss>;
 	qcom,ath11k-fw-memory-mode = <1>;
-	qcom,ath11k-calibration-variant = "TP-Link-Archer-AX55-v1";
+	qcom,calibration-variant = "TP-Link-Archer-AX55-v1";
 
 	memory-region = <&q6_region_qcn6122_1>, <&q6_region_ipq5018>, <&m3_dump_qcn6122_1>;
 	memory-region-names = "q6-region", "m3-region", "m3-dump";

@@ -147,6 +147,8 @@ wifi_load_now() {
   if [ -w /sys/module/ath11k/parameters/frame_mode ]; then
     echo 2 > /sys/module/ath11k/parameters/frame_mode 2>/dev/null || true
   fi
+  # nss.general.mem_profile, before the radios probe (they read it then).
+  nss_ath11k_mem_profile
   # Pools before the radios bind: each offloaded radio pins ~4096 payloads in
   # its RXDMA ring out of the shared N2H pool (E177). Only on the armed path -
   # this function also runs after a failed takeover, where there is no core to
@@ -309,6 +311,12 @@ ubus -t 20 wait_for network.interface 2>/dev/null
 have_bridge() { ls -d /sys/class/net/*/bridge >/dev/null 2>&1; }
 poll_until 15 have_bridge
 
+# ECM learns from conntrack events that a connection is gone. The kernel's
+# default (2) allocates the event extension only while a ctnetlink listener
+# exists, so ask for it always, before ECM sees its first connection. The
+# qca-nss-ecm init does the same, but it is only reached through qca-nss-pbuf,
+# which returns early with Wi-Fi offload or the memory profile turned off.
+sysctl -qw net.netfilter.nf_conntrack_events=1 2>/dev/null
 modprobe ecm front_end_selection=1 2>/dev/null
 
 # Accelerate from the first packet of a flow instead of the default
@@ -361,6 +369,11 @@ for wan_iface in $pppoe_ifaces; do
 		echo "WARN: $wan_iface has no address 30s after the PPPoE re-up - its flows will stay on the host path"
 	fi
 done
+
+# Ports the user wants left on the Linux path (nss.general.udp_denied_ports,
+# tcp_denied_ports). Before the flush below, so that connections which made
+# it into the firmware in the seconds since ECM loaded are judged again.
+nss_ecm_denied_ports
 
 # Drop any connections tracked before ECM loaded so they re-classify
 # through the accelerated path.
